@@ -1,0 +1,7 @@
+venv/
+fonts/
+state.json
+engine.log
+__pycache__/
+watched/*
+!watched/.gitkeep

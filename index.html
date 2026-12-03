@@ -1,0 +1,508 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AMADEUS</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #f4f4f2; --surface: #ffffff; --surface-2: #fafaf8; --ink: #191919; --ink-2: #666666; --ink-3: #8a8a8a;
+  --line: #e7e7e7; --axis: #c2c2c2; --ring: rgba(11,11,11,0.10);
+  --critical: #dc3c3d; --serious: #f18a59; --warning: #fbb315; --good: #0aac23;
+  --critical-wash: #fdecec; --serious-wash: #fdf0e9; --warning-wash: #fff7e0; --good-wash: #e8f7ea;
+  --good-text: #006c10; --accent: #257de0; --accent-wash: #eaf2fc; --hl: #fff3c4;
+  --neutral: #9a9a9a;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #111111; --surface: #191919; --surface-2: #1f1f1f; --ink: #efefef; --ink-2: #9c9c9c; --ink-3: #7a7a7a;
+    --line: #303030; --axis: #474747; --ring: rgba(255,255,255,0.10);
+    --critical-wash: #3a1818; --serious-wash: #3a2418; --warning-wash: #3a3015; --good-wash: #15301a;
+    --good-text: #53c556; --accent: #338ced; --accent-wash: #16263d; --hl: #4a3d10; --neutral: #6a6a6a;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #111111; --surface: #191919; --surface-2: #1f1f1f; --ink: #efefef; --ink-2: #9c9c9c; --ink-3: #7a7a7a;
+  --line: #303030; --axis: #474747; --ring: rgba(255,255,255,0.10);
+  --critical-wash: #3a1818; --serious-wash: #3a2418; --warning-wash: #3a3015; --good-wash: #15301a;
+  --good-text: #53c556; --accent: #338ced; --accent-wash: #16263d; --hl: #4a3d10; --neutral: #6a6a6a;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--ink);
+  font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+button { font: inherit; color: inherit; cursor: pointer; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.num { font-variant-numeric: tabular-nums; }
+
+/* top bar */
+.top { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+  padding: 10px 20px; background: var(--surface); border-bottom: 1px solid var(--line); }
+.brand { font-weight: 800; letter-spacing: .08em; }
+.biz { color: var(--ink-2); }
+.spacer { flex: 1; }
+.pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-2);
+  padding: 4px 10px; border-radius: 99px; background: var(--surface-2); border: 1px solid var(--line); }
+.pill .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--good); }
+.pill.busy .dot { background: var(--serious); animation: pulse 1s infinite; }
+@keyframes pulse { 50% { opacity: .25; } }
+.btn-primary { background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 8px 14px; font-weight: 600; }
+.btn { background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; }
+.btn:hover { border-color: var(--accent); }
+
+.wrap { max-width: 1320px; margin: 0 auto; padding: 18px 16px 40px; }
+h1 { font-size: 20px; margin: 4px 0 2px; }
+.sub { color: var(--ink-2); margin: 0 0 16px; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+.panel-h { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 12px 14px 0; }
+.panel-h h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .07em; color: var(--ink-2); margin: 0; }
+.panel-b { padding: 10px 14px 14px; }
+
+/* KPI tiles */
+.kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+@media (max-width: 900px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.kpi { padding: 12px 14px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line);
+  text-align: left; position: relative; overflow: hidden; }
+.kpi::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--kc, var(--neutral)); }
+.kpi .k-label { font-size: 12px; color: var(--ink-2); display: flex; gap: 6px; align-items: center; }
+.kpi .k-val { font-size: 30px; font-weight: 700; line-height: 1.1; margin-top: 4px; }
+.kpi .k-note { font-size: 12px; color: var(--ink-3); }
+.kpi.active { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* status marks: icon + label, never colour alone */
+.ico { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%;
+  font-size: 10px; font-weight: 800; color: #fff; flex: 0 0 auto; }
+.ico.critical { background: var(--critical); } .ico.serious { background: var(--serious); }
+.ico.warning { background: var(--warning); color: #0b0b0b; } .ico.good { background: var(--good); }
+.ico.neutral { background: var(--neutral); }
+.badge { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; padding: 2px 8px 2px 3px;
+  border-radius: 99px; background: var(--surface-2); border: 1px solid var(--line); color: var(--ink); white-space: nowrap; }
+.badge.critical { background: var(--critical-wash); border-color: transparent; }
+.badge.serious { background: var(--serious-wash); border-color: transparent; }
+.badge.warning { background: var(--warning-wash); border-color: transparent; }
+.badge.good { background: var(--good-wash); border-color: transparent; }
+
+/* timeline */
+.tl { position: relative; overflow-x: auto; }
+.tl svg { display: block; min-width: 720px; width: 100%; }
+.tl-tip { position: fixed; pointer-events: none; z-index: 50; background: var(--ink); color: var(--surface);
+  font-size: 12px; padding: 6px 9px; border-radius: 6px; max-width: 280px; display: none; }
+
+/* layout */
+.grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 14px; margin-top: 14px; }
+@media (max-width: 1050px) { .grid { grid-template-columns: 1fr; } }
+.board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 760px) { .board { grid-template-columns: 1fr; } }
+.col { background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; padding: 10px; min-height: 120px; }
+.col-h { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 13px; margin: 2px 2px 10px; }
+.col-h .count { margin-left: auto; color: var(--ink-2); font-weight: 500; }
+.empty { color: var(--ink-3); font-size: 13px; padding: 8px 4px; }
+
+/* the one card shape every item uses */
+.card { display: block; width: 100%; text-align: left; background: var(--surface); border: 1px solid var(--line);
+  border-left: 4px solid var(--pc, var(--neutral)); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; }
+.card:hover, .card.sel { border-color: var(--accent); border-left-color: var(--pc, var(--neutral)); box-shadow: 0 0 0 1px var(--accent); }
+.card-top { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; }
+.due { font-size: 12px; font-weight: 600; margin-left: auto; white-space: nowrap; }
+.due.late { color: var(--critical); }
+.card-title { font-weight: 650; }
+.card-why { color: var(--ink-2); font-size: 13px; margin-top: 2px; }
+.card-foot { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; align-items: center; }
+.src-chip { font-size: 11px; padding: 1px 7px; border-radius: 5px; background: var(--accent-wash); color: var(--ink);
+  font-family: ui-monospace, monospace; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.src-chip.missing { background: var(--warning-wash); text-decoration: line-through; }
+.done-list .card { opacity: .7; }
+.done-list .card-title { text-decoration: line-through; }
+
+/* side column */
+.side > .panel { margin-bottom: 14px; }
+.issue-row { display: flex; gap: 8px; align-items: flex-start; width: 100%; text-align: left; background: none;
+  border: 0; border-bottom: 1px dashed var(--line); padding: 8px 0; }
+.issue-row:last-child { border-bottom: 0; }
+.issue-row:hover .ir-title { color: var(--accent); }
+.ir-title { font-weight: 600; font-size: 13px; }
+.ir-detail { color: var(--ink-2); font-size: 12px; }
+.file-row { display: flex; gap: 8px; align-items: center; font-size: 12.5px; padding: 5px 0; border-bottom: 1px dashed var(--line); }
+.file-row:last-child { border-bottom: 0; }
+.file-row .fname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar { width: 60px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; flex: 0 0 auto; }
+.bar > i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
+.log { font: 11.5px/1.5 ui-monospace, monospace; color: var(--ink-2); max-height: 180px; overflow: auto; white-space: pre-wrap; }
+
+/* detail drawer */
+.scrim { position: fixed; inset: 0; background: rgba(0,0,0,.25); z-index: 30; display: none; }
+.drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(560px, 100vw); z-index: 31; background: var(--surface);
+  border-left: 1px solid var(--line); transform: translateX(100%); transition: transform .18s ease; overflow-y: auto; }
+.open .scrim { display: block; } .open .drawer { transform: none; }
+.dr-h { position: sticky; top: 0; background: var(--surface); padding: 14px 16px 10px; border-bottom: 1px solid var(--line);
+  display: flex; gap: 10px; align-items: flex-start; }
+.dr-h h3 { margin: 0; font-size: 17px; flex: 1; }
+.dr-b { padding: 14px 16px 30px; }
+.facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; font-size: 13px; margin-bottom: 14px; }
+.facts dt { color: var(--ink-2); } .facts dd { margin: 0; }
+.sec-h { font-size: 12px; text-transform: uppercase; letter-spacing: .07em; color: var(--ink-2); margin: 18px 0 8px; }
+.issue { display: flex; gap: 8px; padding: 8px 10px; border-radius: 8px; background: var(--warning-wash); margin-bottom: 6px; font-size: 13px; }
+.issue b { display: block; }
+.source { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; margin-bottom: 10px; }
+.source-h { display: flex; gap: 8px; align-items: center; padding: 7px 10px; background: var(--surface-2);
+  border-bottom: 1px solid var(--line); font-size: 12.5px; flex-wrap: wrap; }
+.source-h .path { font-family: ui-monospace, monospace; font-weight: 600; word-break: break-all; flex: 1; }
+.excerpt { margin: 0; font: 12px/1.6 ui-monospace, monospace; overflow-x: auto; }
+.excerpt div { display: grid; grid-template-columns: 38px 1fr; white-space: pre-wrap; word-break: break-word; }
+.excerpt .ln { color: var(--ink-3); text-align: right; padding-right: 10px; user-select: none; }
+.excerpt .hit { background: var(--hl); }
+.excerpt .hit .ln { color: var(--ink); font-weight: 700; box-shadow: inset 3px 0 0 var(--warning); }
+.scan { border-bottom: 1px solid var(--line); background: var(--surface-2); }
+.scan img { display: block; width: 100%; max-height: 360px; object-fit: contain; background: #777; }
+.reader { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 12px; color: var(--ink-2); padding: 6px 10px; }
+.quote { font-size: 12.5px; color: var(--ink-2); padding: 7px 10px; border-top: 1px solid var(--line); }
+
+/* add-data sheet */
+.sheet { position: fixed; top: 56px; right: 16px; width: min(420px, calc(100vw - 32px)); z-index: 25; display: none; }
+.sheet.show { display: block; }
+.drop { border: 2px dashed var(--axis); border-radius: 10px; padding: 22px 12px; text-align: center; color: var(--ink-2); margin-bottom: 10px; }
+.row { display: flex; gap: 8px; } .row > * { flex: 1; min-width: 0; }
+.row .btn { flex: 0 0 auto; }
+input.field { font: inherit; font-size: 13px; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--surface-2); color: var(--ink); width: 100%; }
+.hint { color: var(--ink-2); font-size: 12px; margin: 6px 0 0; }
+.root-row { display: flex; gap: 6px; font-size: 12px; margin-top: 6px; align-items: center; word-break: break-all; }
+.root-row button { background: none; border: 1px solid var(--line); border-radius: 5px; padding: 0 6px; }
+.overlay { position: fixed; inset: 0; z-index: 60; background: color-mix(in srgb, var(--accent) 18%, transparent);
+  border: 3px dashed var(--accent); display: none; place-items: center; font-size: 22px; font-weight: 700; color: var(--accent); }
+.dragging .overlay { display: grid; }
+</style>
+</head>
+<body>
+<div class="top">
+  <span class="brand">AMADEUS</span><span class="biz" id="biz"></span>
+  <span class="spacer"></span>
+  <span class="pill" id="pill"><span class="dot"></span><span id="status">connecting…</span></span>
+  <button class="btn-primary" id="addBtn">＋ Add data</button>
+</div>
+
+<div class="sheet panel" id="sheet">
+  <div class="panel-h"><h2>Add data</h2><button class="btn" id="sheetClose">Close</button></div>
+  <div class="panel-b">
+    <div class="drop">Drop files or folders anywhere on the page</div>
+    <div class="row">
+      <button class="btn" id="pickFiles" style="flex:1">Add files…</button>
+      <button class="btn" id="pickFolder" style="flex:1">Add a folder…</button>
+    </div>
+    <input type="file" id="fileIn" multiple hidden>
+    <input type="file" id="folderIn" webkitdirectory multiple hidden>
+    <p class="hint">Copies them in. Any format is accepted; text, Markdown and CSV are read today.</p>
+    <div class="sec-h">Watch a folder in place</div>
+    <form id="folderForm" class="row">
+      <input class="field" id="folderPath" placeholder="/home/you/Google Drive/Shared drives/Shop" autocomplete="off">
+      <button class="btn">Watch</button>
+    </form>
+    <p class="hint">Google Drive, shared drives or a network share: paste the folder's path. Files stay where they are.</p>
+    <div id="roots"></div>
+    <p class="hint" id="upmsg"></p>
+  </div>
+</div>
+<div class="overlay">Drop to add to AMADEUS</div>
+
+<div class="wrap">
+  <h1 id="hello">Good morning</h1>
+  <p class="sub" id="sub">Reading your files…</p>
+
+  <div class="kpis" id="kpis"></div>
+
+  <div class="panel">
+    <div class="panel-h"><h2>Next three weeks</h2><span class="hint" style="margin:0">Each dot is one item. Hover for detail, click to open.</span></div>
+    <div class="panel-b tl" id="timeline"></div>
+  </div>
+
+  <div class="grid">
+    <div>
+      <div class="board" id="board"></div>
+      <details class="done-list" style="margin-top:12px"><summary class="hint" id="doneSum" style="cursor:pointer">Done</summary>
+        <div id="doneList" style="margin-top:8px"></div></details>
+    </div>
+    <div class="side">
+      <div class="panel">
+        <div class="panel-h"><h2>Discrepancies</h2><span class="hint num" id="issueCount" style="margin:0"></span></div>
+        <div class="panel-b" id="issues"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-h"><h2>Sources</h2><span class="hint" style="margin:0">items found per file</span></div>
+        <div class="panel-b" id="files"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-h"><h2>Activity</h2></div>
+        <div class="panel-b"><div class="log" id="log"></div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="scrim" id="scrim"></div>
+<aside class="drawer" id="drawer" aria-label="Item detail"></aside>
+<div class="tl-tip" id="tip"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const PRI = {
+  urgent: {tone: "critical", icon: "!", label: "Urgent", rank: 0},
+  high:   {tone: "serious",  icon: "↑", label: "High",   rank: 1},
+  normal: {tone: "neutral",  icon: "·", label: "Normal", rank: 2},
+  low:    {tone: "neutral",  icon: "↓", label: "Low",    rank: 3},
+};
+const KIND = {deadline: "Deadline", task: "Task", customer_waiting: "Customer waiting", event: "Event",
+  money_owed: "Money owed", open_decision: "Undecided"};
+const toneVar = t => t === "neutral" ? "var(--neutral)" : `var(--${t})`;
+let S = null, selected = null, filter = null, lastDrawer = "";
+
+const ico = (tone, ch) => `<span class="ico ${tone}" aria-hidden="true">${ch}</span>`;
+const priBadge = p => { const m = PRI[p] || PRI.normal; return `<span class="badge ${m.tone}">${ico(m.tone, m.icon)}${m.label}</span>`; };
+const issueBadge = n => n ? `<span class="badge warning">${ico("warning", "⚠")}${n} issue${n > 1 ? "s" : ""}</span>` : "";
+const doneBadge = `<span class="badge good">${ico("good", "✓")}Done</span>`;
+
+function dueText(it) {
+  if (it.days === null || it.days === undefined) return `<span class="due" style="color:var(--ink-3)">No date</span>`;
+  const d = new Date(it.due + "T12:00:00").toLocaleDateString(undefined, {weekday: "short", day: "numeric", month: "short"});
+  const rel = it.days === 0 ? "today" : it.days === 1 ? "tomorrow" : it.days > 0 ? `in ${it.days}d` : `${-it.days}d late`;
+  return `<span class="due num ${it.days < 0 && it.status !== "done" ? "late" : ""}">${d} · ${rel}</span>`;
+}
+const srcChip = s => `<span class="src-chip ${s.match === "missing" ? "missing" : ""}" title="${esc(s.file)}">${esc(s.file.split("/").pop())}${s.start ? ":" + s.start : ""}</span>`;
+
+function card(it) {
+  const pc = it.status === "done" ? "var(--good)" : toneVar((PRI[it.priority] || PRI.normal).tone);
+  return `<button class="card ${selected === it._id ? "sel" : ""}" style="--pc:${pc}" data-id="${it._id}">
+    <div class="card-top">${it.status === "done" ? doneBadge : priBadge(it.priority)}${issueBadge(it.issues.length)}${dueText(it)}</div>
+    <div class="card-title">${esc(it.title)}</div>
+    <div class="card-why">${esc(it.why)}</div>
+    <div class="card-foot">${it.owner ? `<span class="badge">${esc(it.owner)}</span>` : ""}
+      <span class="badge">${esc(KIND[it.kind] || it.kind)}</span>${it.sources.map(srcChip).join("")}</div>
+  </button>`;
+}
+
+function buckets(items) {
+  const open = items.filter(i => i.status !== "done");
+  const cmp = (a, b) => (PRI[a.priority]?.rank ?? 9) - (PRI[b.priority]?.rank ?? 9) || (a.days ?? 999) - (b.days ?? 999);
+  const now = open.filter(i => i.priority === "urgent" || (i.days !== null && i.days < 0)).sort(cmp);
+  const week = open.filter(i => !now.includes(i) && i.days !== null && i.days <= 7).sort(cmp);
+  const later = open.filter(i => !now.includes(i) && !week.includes(i)).sort(cmp);
+  return {now, week, later, done: items.filter(i => i.status === "done")};
+}
+
+function kpis(b, items) {
+  const issues = items.reduce((n, i) => n + i.issues.length, 0);
+  const files = Object.values(S.files);
+  const unread = files.filter(f => f.note).length;
+  const waiting = items.filter(i => i.kind === "customer_waiting" && i.status !== "done").length;
+  const tiles = [
+    {key: "now", label: "Needs you now", icon: ico("critical", "!"), val: b.now.length, note: "urgent or past due", c: "var(--critical)"},
+    {key: "week", label: "Due this week", icon: ico("serious", "↑"), val: b.week.length, note: "within 7 days", c: "var(--serious)"},
+    {key: "issues", label: "Discrepancies", icon: ico("warning", "⚠"), val: issues, note: `across ${items.filter(i => i.issues.length).length} items`, c: "var(--warning)"},
+    {key: "waiting", label: "Customers waiting", icon: ico("neutral", "✉"), val: waiting, note: "no reply found", c: "var(--accent)"},
+    {key: "files", label: "Files read", icon: ico("good", "✓"), val: `${files.length - unread}/${files.length}`, note: unread ? `${unread} can't be read yet` : "all readable", c: "var(--good)"},
+  ];
+  $("kpis").innerHTML = tiles.map(t => `<button class="kpi ${filter === t.key ? "active" : ""}" style="--kc:${t.c}" data-filter="${t.key}">
+    <div class="k-label">${t.icon}${t.label}</div><div class="k-val num">${t.val}</div><div class="k-note">${t.note}</div></button>`).join("");
+}
+
+function timeline(items) {
+  const W = 1000, H = 150, pad = 28, days = 22, start = -7;
+  const x = d => pad + (d - start + 0.5) * (W - 2 * pad) / days;
+  const today = new Date(S.today + "T12:00:00");
+  let g = `<rect x="${pad}" y="18" width="${x(0) - (W - 2 * pad) / days / 2 - pad}" height="${H - 48}" fill="var(--critical-wash)" rx="4"/>`;
+  g += `<text x="${pad + 6}" y="32" font-size="11" fill="var(--critical)">past due</text>`;
+  for (let d = start; d < start + days; d++) {
+    const dt = new Date(today); dt.setDate(dt.getDate() + d);
+    const wk = dt.getDay() === 1;
+    if (wk) g += `<line x1="${x(d) - (W - 2 * pad) / days / 2}" x2="${x(d) - (W - 2 * pad) / days / 2}" y1="18" y2="${H - 30}" stroke="var(--line)"/>`;
+    g += `<text x="${x(d)}" y="${H - 14}" font-size="10.5" text-anchor="middle" fill="${d === 0 ? "var(--ink)" : "var(--ink-3)"}" font-weight="${d === 0 ? 700 : 400}">${dt.getDate()}</text>`;
+    if (wk || d === start) g += `<text x="${x(d)}" y="${H - 2}" font-size="10" text-anchor="middle" fill="var(--ink-3)">${dt.toLocaleDateString(undefined, {month: "short"})}</text>`;
+  }
+  g += `<line x1="${x(0)}" x2="${x(0)}" y1="12" y2="${H - 30}" stroke="var(--accent)" stroke-width="2"/>`;
+  g += `<text x="${x(0)}" y="10" font-size="11" text-anchor="middle" fill="var(--accent)" font-weight="700">today</text>`;
+  const stack = {};
+  const dated = items.filter(i => i.days !== null && i.days >= start && i.days < start + days)
+    .sort((a, b) => (PRI[a.priority]?.rank ?? 9) - (PRI[b.priority]?.rank ?? 9));
+  for (const it of dated) {
+    const n = stack[it.days] = (stack[it.days] || 0) + 1;
+    const cy = H - 30 - 12 - (n - 1) * 20;
+    const fill = it.status === "done" ? "var(--good)" : toneVar((PRI[it.priority] || PRI.normal).tone);
+    g += `<g class="tl-dot" data-id="${it._id}" style="cursor:pointer">
+      <circle cx="${x(it.days)}" cy="${cy}" r="14" fill="transparent"/>
+      <circle cx="${x(it.days)}" cy="${cy}" r="7" fill="${fill}" stroke="var(--surface)" stroke-width="2" ${selected === it._id ? 'stroke="var(--accent)"' : ""}/>
+      ${it.issues.length ? `<circle cx="${x(it.days) + 7}" cy="${cy - 7}" r="4" fill="var(--warning)" stroke="var(--surface)" stroke-width="1.5"/>` : ""}
+    </g>`;
+  }
+  const undated = items.filter(i => i.days === null && i.status !== "done").length;
+  $("timeline").innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Items by due date">${g}</svg>
+    <div class="hint">${undated} open item${undated === 1 ? " has" : "s have"} no date and ${undated === 1 ? "isn't" : "aren't"} on the line. Small yellow dot = has a discrepancy.</div>`;
+}
+
+function column(title, tone, icon, list) {
+  return `<div class="col"><div class="col-h">${ico(tone, icon)}${title}<span class="count num">${list.length}</span></div>
+    ${list.length ? list.map(card).join("") : `<div class="empty">Nothing here.</div>`}</div>`;
+}
+
+function render() {
+  if (!S) return;
+  const items = S.items.map((it, i) => ({...it, _id: i}));
+  const busy = S.status !== "watching";
+  $("pill").className = "pill" + (busy ? " busy" : "");
+  $("status").textContent = `${S.status} · ${S.model}, on this computer`;
+  const today = new Date(S.today + "T12:00:00");
+  $("hello").textContent = `Good morning. It's ${today.toLocaleDateString(undefined, {weekday: "long", day: "numeric", month: "long"})}.`;
+  const b = buckets(items);
+  $("sub").textContent = items.length
+    ? `${b.now.length} need you now and ${b.week.length} are due this week, from ${Object.keys(S.files).length} files. Ranked ${S.reconciled_at ? "at " + S.reconciled_at : ""}.`
+    : "Reading your files…";
+  kpis(b, items);
+  timeline(items);
+
+  const f = list => {
+    if (filter === "issues") return list.filter(i => i.issues.length);
+    if (filter === "waiting") return list.filter(i => i.kind === "customer_waiting");
+    return list;
+  };
+  let cols = [["Needs you now", "critical", "!", f(b.now)], ["This week", "serious", "↑", f(b.week)], ["Later or undated", "neutral", "·", f(b.later)]];
+  if (filter === "now") cols = [cols[0]]; else if (filter === "week") cols = [cols[1]];
+  $("board").style.gridTemplateColumns = cols.length === 1 ? "1fr" : "";
+  $("board").innerHTML = cols.map(c => column(...c)).join("");
+  $("doneSum").textContent = `Done · ${b.done.length}`;
+  $("doneList").innerHTML = b.done.map(card).join("");
+
+  const all = items.flatMap(it => it.issues.map(is => ({it, is})));
+  $("issueCount").textContent = all.length;
+  $("issues").innerHTML = all.length ? all.map(({it, is}) => `<button class="issue-row" data-id="${it._id}">${ico("warning", "⚠")}
+    <span><span class="ir-title">${esc(is.label)}</span> <span class="ir-detail">· ${esc(it.title)}</span><br>
+    <span class="ir-detail">${esc(is.detail)}</span></span></button>`).join("") : `<div class="empty">No discrepancies found.</div>`;
+
+  const counts = {};
+  for (const it of items) for (const s of it.sources) counts[s.file] = (counts[s.file] || 0) + 1;
+  const max = Math.max(1, ...Object.values(counts));
+  $("files").innerHTML = Object.entries(S.files).sort().map(([name, v]) => {
+    const n = counts[name] || 0;
+    const mark = v.note ? ico("warning", "⚠") : v.kind === "image" ? ico(v.vision ? "serious" : "good", v.vision ? "◉" : "T") : ico("good", "✓");
+    return `<div class="file-row">${mark}
+      <span class="fname mono" title="${esc(name)}${v.reader ? " · read by " + esc(v.reader) : ""}">${esc(name)}</span>
+      ${v.note ? `<span class="hint" style="margin:0">${esc(v.note.startsWith("can't") ? "can't read yet" : "error")}</span>`
+               : `<span class="bar"><i style="width:${n / max * 100}%"></i></span><span class="num" style="width:18px;text-align:right">${n}</span>`}</div>`;
+  }).join("") || `<div class="empty">No files yet.</div>`;
+  $("roots").innerHTML = (S.roots || []).map(r =>
+    `<div class="root-row">📁 <span style="flex:1">${esc(r)}</span><button data-path="${esc(r)}" title="Stop watching">✕</button></div>`).join("");
+  const log = $("log"); log.textContent = S.log.join("\n"); log.scrollTop = log.scrollHeight;
+  if (selected !== null && document.body.classList.contains("open")) drawer(items[selected]);
+}
+
+function drawer(it) {
+  if (!it) return;
+  const facts = [["Priority", it.status === "done" ? doneBadge : priBadge(it.priority)], ["Due", dueText(it)],
+    ["Owner", esc(it.owner || "—")], ["Kind", esc(KIND[it.kind] || it.kind)], ["Why", esc(it.why)]];
+  const src = it.sources.map(s => {
+    const m = s.match === "exact" ? `<span class="badge good">${ico("good", "✓")}Quote found</span>`
+      : s.match === "close" ? `<span class="badge warning">${ico("warning", "≈")}Close match</span>`
+      : `<span class="badge critical">${ico("critical", "✕")}Not in file</span>`;
+    const where = s.start ? `line ${s.start}${s.end && s.end !== s.start ? "–" + s.end : ""}` : "";
+    const ex = (s.context || []).map(([n, l]) => {
+      const hit = s.start && n >= s.start && n <= s.end;
+      return `<div class="${hit ? "hit" : ""}"><span class="ln">${n}</span><span>${esc(l) || " "}</span></div>`;
+    }).join("");
+    const f = S.files[s.file] || {};
+    const img = f.kind === "image" ? `<div class="scan"><img src="/api/file?key=${encodeURIComponent(s.file)}" alt="Scan of ${esc(s.file)}">
+      <div class="reader">${ico(f.vision ? "serious" : "good", f.vision ? "◉" : "T")}Read by ${esc(f.reader)}
+      ${f.tesseract ? ` · Tesseract ${f.tesseract.conf}% in ${f.tesseract.secs}s` : ""}${f.vision ? ` · vision ${f.vision.secs}s` : ""}.
+      Lines below are the transcript.</div></div>` : "";
+    return `<div class="source"><div class="source-h"><span class="path">${esc(s.file)}</span><span class="hint num" style="margin:0">${where}</span>${m}</div>
+      ${img}<div class="excerpt">${ex}</div><div class="quote">Model quoted: “${esc(s.evidence)}”</div></div>`;
+  }).join("");
+  const html = `<div class="dr-h"><h3>${esc(it.title)}</h3><button class="btn" id="drClose">Close</button></div>
+    <div class="dr-b"><dl class="facts">${facts.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>
+    <div class="sec-h">Discrepancies · ${it.issues.length}</div>
+    ${it.issues.length ? it.issues.map(is => `<div class="issue">${ico("warning", "⚠")}<span><b>${esc(is.label)}</b>${esc(is.detail)}</span></div>`).join("")
+                       : `<div class="empty">None found.</div>`}
+    <div class="sec-h">Sources · ${it.sources.length}</div>${src}</div>`;
+  if (html === lastDrawer) return;  // don't reset scroll on every poll
+  lastDrawer = html;
+  $("drawer").innerHTML = html;
+  $("drClose").onclick = closeDrawer;
+}
+function openItem(id) { selected = id; document.body.classList.add("open"); render(); }
+function closeDrawer() { document.body.classList.remove("open"); selected = null; render(); }
+$("scrim").onclick = closeDrawer;
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeDrawer(); });
+
+document.addEventListener("click", e => {
+  const c = e.target.closest("[data-id]");
+  if (c && !e.target.closest(".drawer")) return openItem(+c.dataset.id);
+  const k = e.target.closest("[data-filter]");
+  if (k) { filter = filter === k.dataset.filter ? null : k.dataset.filter; render(); }
+});
+const tip = $("tip");
+$("timeline").addEventListener("mousemove", e => {
+  const g = e.target.closest(".tl-dot");
+  if (!g || !S) { tip.style.display = "none"; return; }
+  const it = S.items[+g.dataset.id];
+  tip.innerHTML = `<b>${esc(it.title)}</b><br>${esc((PRI[it.priority] || PRI.normal).label)} · ${esc(it.due)}${it.issues?.length ? ` · ⚠ ${it.issues.length}` : ""}`;
+  tip.style.display = "block"; tip.style.left = e.clientX + 12 + "px"; tip.style.top = e.clientY + 12 + "px";
+});
+$("timeline").addEventListener("mouseleave", () => tip.style.display = "none");
+
+/* add data */
+$("addBtn").onclick = () => $("sheet").classList.toggle("show");
+$("sheetClose").onclick = () => $("sheet").classList.remove("show");
+const msg = t => $("upmsg").textContent = t;
+async function upload(entries) {
+  let ok = 0;
+  for (const {file, name} of entries) {
+    msg(`Adding ${name}…`);
+    const r = await fetch("/api/upload?name=" + encodeURIComponent(name), {method: "POST", body: file});
+    if (r.ok) ok++;
+  }
+  msg(`Added ${ok} of ${entries.length} file${entries.length === 1 ? "" : "s"}. They'll be read in turn.`);
+  tick();
+}
+const fileIn = $("fileIn"), folderIn = $("folderIn");
+$("pickFiles").onclick = () => fileIn.click();
+$("pickFolder").onclick = () => folderIn.click();
+for (const inp of [fileIn, folderIn]) inp.onchange = () => {
+  upload([...inp.files].map(f => ({file: f, name: f.webkitRelativePath || f.name}))); inp.value = "";
+};
+async function walk(entry, prefix, out) {
+  if (entry.isFile) out.push({file: await new Promise((res, rej) => entry.file(res, rej)), name: prefix + entry.name});
+  else if (entry.isDirectory) {
+    const reader = entry.createReader(); let batch;
+    do { batch = await new Promise((res, rej) => reader.readEntries(res, rej));
+      for (const e of batch) await walk(e, prefix + entry.name + "/", out); } while (batch.length);
+  }
+}
+let dragDepth = 0;
+document.addEventListener("dragenter", e => { e.preventDefault(); dragDepth++; document.body.classList.add("dragging"); });
+document.addEventListener("dragover", e => e.preventDefault());
+document.addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove("dragging"); } });
+document.addEventListener("drop", async e => {
+  e.preventDefault(); dragDepth = 0; document.body.classList.remove("dragging");
+  $("sheet").classList.add("show");
+  const entries = [...e.dataTransfer.items].map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+  const out = [];
+  if (entries.length) for (const en of entries) await walk(en, "", out);
+  else for (const f of e.dataTransfer.files) out.push({file: f, name: f.name});
+  if (out.length) upload(out);
+});
+async function setFolder(path, remove) {
+  const r = await fetch("/api/folders", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({path, remove})});
+  const j = await r.json();
+  msg(r.ok ? (remove ? `Stopped watching ${path}` : `Watching ${path}. New files are read within a few seconds.`) : j.error);
+  tick();
+}
+$("folderForm").onsubmit = e => { e.preventDefault(); const p = $("folderPath").value.trim(); if (p) setFolder(p, false); };
+$("roots").onclick = e => { if (e.target.dataset.path) setFolder(e.target.dataset.path, true); };
+
+async function tick() {
+  try { S = await (await fetch("/api/state")).json(); $("biz").textContent = S.business; render(); }
+  catch { $("status").textContent = "engine not running"; }
+}
+tick(); setInterval(tick, 3000);
+</script>
+</body>
+</html>
