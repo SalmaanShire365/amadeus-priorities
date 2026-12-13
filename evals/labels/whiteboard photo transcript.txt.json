@@ -1,0 +1,29 @@
+{
+ "today": "2026-12-02",
+ "items": [
+  {
+   "title": "Order PEX and fittings for Hendricks",
+   "kind": "task",
+   "due": null,
+   "status": "open"
+  },
+  {
+   "title": "Get Van 2 brakes done",
+   "kind": "task",
+   "due": null,
+   "status": "open"
+  },
+  {
+   "title": "Quote Hansen basement",
+   "kind": "task",
+   "due": null,
+   "status": "open"
+  },
+  {
+   "title": "Call Northstar about credit",
+   "kind": "task",
+   "due": null,
+   "status": "open"
+  }
+ ]
+}

@@ -1,0 +1,13 @@
+From: claims@payer.example
+To: owner@larkspur.example
+Subject: Remittance notice: claim CLM-2611-087 denied
+Date: Thu, 10 Dec 2026 06:40:00 -0600
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+Claim CLM-2611-087 (date of service 11/18/2026, client K02) was denied: missi=
+ng EVV verification.
+Corrected claims must be resubmitted within 30 days of this notice.
+
+Amount: $70.20

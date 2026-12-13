@@ -1,0 +1,58 @@
+extracting 12 files with qwen2.5:3b, today = 2026-12-02
+  2026-11-16 city permit email.txt: 1 items in 59.4s
+  2026-11-28 voicemail Ortiz.txt: 1 items in 1.3s
+  2026-11-30 Northstar invoice email.txt: 2 items in 4.2s
+  2026-12-01 GC email Hendricks.txt: 2 items in 3.3s
+  2026-12-01 Northstar statement.csv: 1 items in 2.6s
+  2026-12-01 sent texts.csv: 2 items in 2.9s
+  2026-12-02 bookkeeping notes.md: 1 items in 1.2s
+  2026-12-02 email from Kevin Lee.txt: 2 items in 2.6s
+  employee handbook.md: 3 items in 2.9s
+  team chat export.txt: 2 items in 2.4s
+  van maintenance log.csv: 2 items in 3.7s
+  whiteboard photo transcript.txt: 2 items in 2.4s
+saved predictions to runs/qwen3b-acme.json
+
+Per file                         gold pred  hit  due  fake   secs
+  2026-11-16 city permit email.t    1    1    1    1     0   59.4
+  2026-11-28 voicemail Ortiz.txt    1    1    1    0     0    1.3
+  2026-11-30 Northstar invoice e    1    2    1    1     0    4.2
+      extra:  Send invoice NP-88213
+  2026-12-01 GC email Hendricks.    2    2    1    1     0    3.3
+      missed: Finish Hendricks rough-in
+      extra:  Make sure rough-in is 100% done by Thursday the 10th
+  2026-12-01 Northstar statement    2    1    0    0     0    2.6
+      missed: Pay Northstar invoice NP-88213 ($1,240.00)
+      missed: Pay Northstar invoice NP-88290 ($386.15)
+      extra:  Review Northstar statement
+  2026-12-01 sent texts.csv         1    2    1    0     0    2.9
+      extra:  Respond to Hendricks GC (Tom)
+  2026-12-02 bookkeeping notes.m    2    1    1    0     1    1.2
+      missed: Pay Northstar invoice NP-88213 ($1,240.00)
+  2026-12-02 email from Kevin Le    1    2    1    0     0    2.6
+      extra:  Mark Northstar Pipe Supply Invoices as Done
+  employee handbook.md              0    3    0    0     0    2.9
+      extra:  Return vans by 6 PM
+      extra:  Wear shoe covers
+      extra:  Overtime approval
+  team chat export.txt              2    2    2    0     0    2.4
+  van maintenance log.csv           1    2    1    0     2    3.7
+      extra:  Van 1
+  whiteboard photo transcript.tx    4    2    2    1     0    2.4
+      missed: Get Van 2 brakes done
+      missed: Quote Hansen basement
+
+Scorecard                      result   POC target
+  Recall (real items found)     66.7%   >= 85%
+  Precision (found are real)    57.1%   >= 90%
+  Due date right (matched)      33.3%   >= 95%
+  Status right (matched)        75.0%
+  Quotes not in file                3   0 shown as trusted
+  Seconds per file                7.4   <= 30
+
+Recall by kind
+  customer_waiting   100.0%  (2/2)
+  deadline            66.7%  (2/3)
+  event              100.0%  (3/3)
+  money_owed          40.0%  (2/5)
+  task                60.0%  (3/5)

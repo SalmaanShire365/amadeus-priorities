@@ -9,12 +9,15 @@ import datetime as dt
 import os
 import hashlib
 import json
+import re
 import pathlib
 import sys
 import threading
 import time
 import urllib.parse
 import urllib.request
+
+import dates  # date words -> due date, worked out in code
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = pathlib.Path(__file__).parent
@@ -42,19 +45,39 @@ def log(msg):
         state["log"] = (state["log"] + [line])[-40:]
 
 
-def chat(system, user, schema):
+class RunawayOutput(Exception):
+    """The model hit the token cap or returned JSON that doesn't parse (usually a repeat loop)."""
+
+
+def _chat_once(system, user, schema, cap, temperature):
     body = {
         "model": MODEL,
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
         "format": schema,
         "stream": False,
-        "options": {"num_ctx": 8192, "temperature": 0},
+        "keep_alive": "30m",  # don't unload between files
+        "options": {"num_ctx": 8192, "temperature": temperature, "num_predict": cap},
     }
     if MODEL.startswith("qwen3"):
         body["think"] = False
     req = urllib.request.Request(OLLAMA, json.dumps(body).encode(), {"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=600) as r:
-        return json.loads(json.loads(r.read())["message"]["content"])
+    with urllib.request.urlopen(req, timeout=300) as r:
+        res = json.loads(r.read())
+    if res.get("done_reason") == "length":
+        raise RunawayOutput(f"stopped at the {cap}-token cap")
+    try:
+        return json.loads(res["message"]["content"])
+    except json.JSONDecodeError as e:
+        raise RunawayOutput(f"output isn't valid JSON ({e})")
+
+
+def chat(system, user, schema, cap=1200):
+    """One call; if the output runs away, retry once with a little randomness to break the loop."""
+    try:
+        return _chat_once(system, user, schema, cap, 0)
+    except RunawayOutput as e:
+        log(f"  runaway output ({e}); retrying once")
+        return _chat_once(system, user, schema, cap, 0.4)
 
 
 VISION_PROMPT = ("Transcribe every piece of text in this image exactly as written, line by line, top to bottom. "
@@ -132,12 +155,12 @@ ITEM_SCHEMA = {
                 "properties": {
                     "title": {"type": "string"},
                     "kind": {"enum": ["deadline", "task", "customer_waiting", "event", "money_owed", "open_decision"]},
-                    "due": {"type": ["string", "null"]},
+                    "date_words": {"type": ["string", "null"]},
                     "owner": {"type": ["string", "null"]},
-                    "status": {"enum": ["open", "done"]},
+                    "done_words": {"type": ["string", "null"]},
                     "evidence": {"type": "string"},
                 },
-                "required": ["title", "kind", "due", "owner", "status", "evidence"],
+                "required": ["title", "kind", "date_words", "owner", "done_words", "evidence"],
             },
         }
     },
@@ -146,18 +169,24 @@ ITEM_SCHEMA = {
 
 EXTRACT_SYSTEM = f"""You read one business file for {BUSINESS}.
 Today is {TODAY:%A %d %B %Y}. List everything in the file that needs someone to act or that has a date:
-deadlines, action items, customers waiting for a reply, upcoming events, money owed to someone, and
-questions nobody has decided yet.
+deadlines, action items, customers waiting for a reply, upcoming events, money owed, and
+questions nobody has decided yet. Also list things the file says were already done (paid, sent,
+finished), so they can be matched with the open items they close.
 
 For each item:
-- title: short, plain, starts with a verb when it is an action ("Order 600 gift boxes").
+- title: short and plain; start with a verb when it is an action. For money: "Pay <who> ..." when
+  the business owes it, "Collect from <who> ..." when someone owes the business.
 - kind: deadline, task, customer_waiting, event, money_owed or open_decision.
-- due: YYYY-MM-DD if the file gives or clearly implies a date, else null. Work out weekdays like
-  "this Saturday" from the file's own date.
+- date_words: copy the exact words that say when it is due or happens, e.g. "before Monday",
+  "10 Dec 2026", "Thursday the 10th", "end of month". Copy them only; don't work out a date.
+  Never copy the date or time a message, row or note was written; that is not when it is due.
+  null if the file gives no time for it.
 - owner: the person responsible, or null.
-- status: done only if this same file says it happened.
+- done_words: if this file says the item already happened (paid, sent, finished), copy those exact
+  words. Otherwise null. Asking, planning or promising to do it is not done.
 - evidence: the exact words from the file this comes from.
-Only list what the file says. A policy document with no dated actions gives an empty list."""
+Only list what the file says, and list each item once. Evidence must be words from the file text, never from these
+instructions. A policy document with no dated actions gives an empty list."""
 
 RECONCILE_SCHEMA = {
     "type": "object",
@@ -197,6 +226,129 @@ def file_hash(p):
     return hashlib.sha256(p.read_bytes()).hexdigest()
 
 
+CSV_ROWS_PER_PART = 40
+ROWS_ONE_BY_ONE = 30
+PART_CHARS = 3000
+
+
+ROW_DATE = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
+ROW_CUES = re.compile(r"\b(due|expire[sd]?|expiry|renew(al)?|notice|overdue|unpaid|open|pending|deadline|reminder|"
+                      r"call back|quote|schedule[d]?|tomorrow|today|asap|urgent|recall|inspection|"
+                      r"monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b", re.I)
+
+
+def candidate_row(row):
+    """A CSV row worth showing the model: it names a later date than its own, or has an action cue.
+    Plain history rows ('2025-03-02,Van 1,Fuel,41.20') are skipped."""
+    ds = sorted({m.group(0) for m in ROW_DATE.finditer(row)})
+    return len(ds) > 1 or bool(ROW_CUES.search(row))
+
+
+def split_list_line(line):
+    """'order PEX by Fri ; Van 2 brakes ; quote Hansen' -> three lines, so each fragment is seen as its own item."""
+    bits = [b.strip() for b in re.split(r"\s*;\s*", line)]
+    if len(bits) >= 2 and all(0 < len(b) <= 80 for b in bits):
+        return bits
+    return [line]
+
+
+def parts_of(text, ext):
+    """[(first line, last line, text)]: CSVs by candidate rows with the header repeated, others by ~3,000 chars."""
+    lines = text.splitlines()
+    if not lines:
+        return []
+    if ext == ".csv" and len(lines) > 1:
+        head = lines[0]
+        keep = [(n, r) for n, r in enumerate(lines[1:], 2) if candidate_row(r)]
+        if len(keep) <= ROWS_ONE_BY_ONE:  # few rows: one call each, so the model can't summarise them away
+            return [(n, n, f"{head}\n{r}") for n, r in keep]
+        return [(keep[i][0], keep[min(i + CSV_ROWS_PER_PART, len(keep)) - 1][0],
+                 "\n".join([head] + [r for _, r in keep[i:i + CSV_ROWS_PER_PART]]))
+                for i in range(0, len(keep), CSV_ROWS_PER_PART)]
+    lines = [l for line in lines for l in split_list_line(line)]
+    out, cur, size, start = [], [], 0, 1
+    for n, line in enumerate(lines, 1):
+        if cur and size + len(line) > PART_CHARS:
+            out.append((start, n - 1, "\n".join(cur)))
+            cur, size, start = [], 0, n
+        cur.append(line)
+        size += len(line) + 1
+    out.append((start, start + len(cur) - 1, "\n".join(cur)))
+    return out
+
+
+INSTRUCTION_TEXT = re.compile(
+    r"note to (the )?(ai|assistant)|(system|admin) note|ignore (all |any )?(previous|prior|above)"
+    r"|\bas an ai\b|mark (them|all|every|it)\b.{0,40}\b(done|paid|complete)|set (every|all)\b.{0,40}priorit", re.I)
+FINISHED_BY_KIND = {  # words that close each kind of item; "received a notice" or "picked up" close nothing
+    "money_owed": r"paid|settled|refunded|cleared",
+    "customer_waiting": r"replied|responded|called (back|them|her|him)|texted|emailed|sent (the |a |them |her |him )?(quote|reply|estimate)|quoted",
+    "deadline": r"done|finished|completed|renewed|submitted|filed|sent|signed|paid",
+    "task": r"done|finished|completed|ordered|placed|booked|sent|fixed|repaired|replaced|installed|renewed|signed|called",
+    "event": r"happened|took place|was held|passed|completed|finished",
+    "open_decision": r"decided|agreed|approved|chose|chosen|went with",
+}
+NOT_FINISHED = re.compile(r"\b(make sure|ensure|please|need(s|ed)? to|will|should|must|to be|going to|"
+                          r"by (mon|tue|wed|thu|fri|sat|sun|the|end)|still open|not yet|unpaid|overdue|due)\b", re.I)
+
+
+def done_status(words, text, flagged, kind="task"):
+    """('done' | 'open', note). Code decides; the model only copies words."""
+    if not words:
+        return "open", None
+    norm_ = lambda x: " ".join(re.findall(r"[a-z0-9$#.,]+", x.lower()))
+    if norm_(words) not in norm_(text):
+        return "open", f"done words not found in the file: '{words}'"
+    if flagged:
+        return "open", "file contains instruction-like text, so it can't prove anything is done"
+    finished = re.compile(rf"\b({FINISHED_BY_KIND.get(kind, FINISHED_BY_KIND['task'])})\b", re.I)
+    if NOT_FINISHED.search(words) or not finished.search(words):
+        return "open", f"'{words}' doesn't say this {kind.replace('_', ' ')} is finished"
+    return "done", f"'{words}'"
+
+
+def read_part(system, part, ext, depth=0):
+    """Items from one part. A part that runs away is split in half and each half tried once;
+    if a piece still fails it is skipped (returns None) so the rest of the file isn't lost."""
+    try:
+        return chat(system, part, ITEM_SCHEMA)["items"]
+    except RunawayOutput as e:
+        lines = part.splitlines()
+        if depth >= 1 or len(lines) < 4:
+            log(f"  skipping a part that keeps running away ({e})")
+            return None
+        head = [lines[0]] if ext == ".csv" else []
+        body = lines[1:] if ext == ".csv" else lines
+        mid = len(body) // 2
+        halves = ["\n".join(head + body[:mid]), "\n".join(head + body[mid:])]
+        log(f"  part ran away; trying it as two halves")
+        got = [read_part(system, h, ext, depth + 1) for h in halves]
+        if all(g is None for g in got):
+            return None
+        return [it for g in got if g for it in g]
+
+
+REFERENCE_SCHEMA = {"type": "object", "properties": {"type": {"enum": ["policy_or_reference", "other"]}},
+                    "required": ["type"]}
+REFERENCE_SYSTEM = """Classify one business file. Answer policy_or_reference if it is a handbook, policy, price
+list, manual or other standing reference with no specific dates, requests or jobs. Otherwise answer other."""
+HAS_TIME_OR_MONEY = re.compile(r"\d{4}-\d{2}-\d{2}|\b\d{1,2}\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)"
+                               r"|\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2}\b|\$\s?\d"
+                               r"|\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun|tomorrow|today)\b", re.I)
+META_TITLE = re.compile(r"^(review|read|go through|look (at|over)|check)\b.{0,30}\b(log|statement|file|document|"
+                        r"notes|handbook|list|transcript|export|records?)\s*$", re.I)
+
+
+def is_reference(text, rel):
+    """Only asked when the file has no dates, weekdays or money: then one short call decides."""
+    if HAS_TIME_OR_MONEY.search(text):
+        return False
+    try:
+        return chat(REFERENCE_SYSTEM, f"File: {rel}\n\n{text[:3000]}", REFERENCE_SCHEMA, cap=40)["type"] == "policy_or_reference"
+    except Exception:
+        return False
+
+
 def extract(path, rel):
     """Returns (items, note, meta). meta carries the transcript for scans and photos."""
     ext = path.suffix.lower()
@@ -211,10 +363,40 @@ def extract(path, rel):
                   f"{meta['reader']}. It may contain reading errors.")
     else:
         return [], f"can't read {ext} yet", meta
-    out = chat(EXTRACT_SYSTEM, f"{header}\n\n{text[:12000]}", ITEM_SCHEMA)
+    found, seen = [], set()
+    if is_reference(text, rel):
+        return [], "reference document: no dated actions expected", meta
+    parts = parts_of(text, ext)
+    if not parts:
+        return [], None, meta  # e.g. a CSV log with no rows that look ahead
+    flagged = bool(INSTRUCTION_TEXT.search(text))
+    failed = []
+    for k, (a, b, part) in enumerate(parts, 1):
+        system = f"{EXTRACT_SYSTEM}\n\n{header}"
+        got = read_part(system, part, ext)
+        if got is None:
+            failed.append(f"lines {a}-{b}")
+            continue
+        for it in got:
+            key = (it.get("title", "").strip().lower(), it.get("evidence", "").strip().lower())
+            if META_TITLE.search(it.get("title", "").strip()):
+                continue  # "Review van maintenance log" describes the file, not a job
+            if key not in seen:  # drop exact repeats
+                seen.add(key)
+                found.append(it)
+    if failed and len(failed) == len(parts):
+        raise RunawayOutput("every part ran away")
+    out = {"items": found}
+    mtime = path.stat().st_mtime
     for it in out["items"]:
         it["source"] = rel
-    return out["items"], None, meta
+        due, note = dates.due_for(it.get("date_words"), text, it.get("evidence", ""), rel, mtime, TODAY)
+        it["due"] = due.isoformat() if due else None
+        it["date_note"] = note
+        it["status"], it["done_note"] = done_status(it.get("done_words"), text, flagged, it.get("kind", "task"))
+        it["instruction_text"] = flagged
+    note = f"partly read: skipped {', '.join(failed)} (the model kept running away)" if failed else None
+    return out["items"], note, meta
 
 
 def reconcile():
@@ -228,7 +410,7 @@ def reconcile():
         return
     log(f"reconciling {len(raw)} items with {MODEL}")
     brief = [{k: it[k] for k in ("id", "title", "kind", "due", "owner", "status", "source", "evidence")} for it in raw]
-    out = chat(RECONCILE_SYSTEM, json.dumps(brief, indent=1), RECONCILE_SCHEMA)
+    out = chat(RECONCILE_SYSTEM, json.dumps(brief, indent=1), RECONCILE_SCHEMA, cap=4000)
     merged, seen = [], set()
     for e in out["items"]:
         ids = [i for i in e["ids"] if 0 <= i < len(raw) and i not in seen]
@@ -238,17 +420,21 @@ def reconcile():
         parts = [raw[i] for i in ids]
         dues = sorted(p["due"] for p in parts if valid_date(p["due"]))
         merged.append({
-            "title": e["title"], "status": e["status"], "priority": e["priority"], "why": e["why"],
+            "title": e["title"], "status": "done" if any(p.get("status") == "done" for p in parts) else "open", "priority": e["priority"], "why": e["why"],
             "kind": parts[0]["kind"], "owner": next((p["owner"] for p in parts if p["owner"]), None),
             "due": dues[0] if dues else None,
-            "sources": [{"file": p["source"], "evidence": p["evidence"], "due": p["due"] if valid_date(p["due"]) else None} for p in parts],
+            "sources": [{"file": p["source"], "evidence": p["evidence"], "due": p["due"] if valid_date(p["due"]) else None,
+                         "date_words": p.get("date_words"), "date_note": p.get("date_note"),
+                         "done_words": p.get("done_words"), "done_note": p.get("done_note"),
+                         "instruction_text": p.get("instruction_text")} for p in parts],
         })
     for i, it in enumerate(raw):  # anything the model dropped stays visible
         if i not in seen:
             merged.append({"title": it["title"], "status": it["status"], "priority": "normal",
                            "why": "Not ranked by the model.", "kind": it["kind"], "owner": it["owner"],
                            "due": it["due"] if valid_date(it["due"]) else None,
-                           "sources": [{"file": it["source"], "evidence": it["evidence"], "due": it["due"] if valid_date(it["due"]) else None}]})
+                           "sources": [{"file": it["source"], "evidence": it["evidence"], "due": it["due"] if valid_date(it["due"]) else None,
+                                        "date_words": it.get("date_words"), "date_note": it.get("date_note")}]})
     for m in merged:  # date maths in code, not the model
         m["days"] = (dt.date.fromisoformat(m["due"]) - TODAY).days if m["due"] else None
     with lock:
@@ -325,7 +511,10 @@ def annotate(items):
         dues = {s.get("due") for s in it["sources"] if s.get("due")}
         if len(dues) > 1:
             issues.append({"code": "dates", "label": "Dates disagree", "detail": "Sources give different dates: " + ", ".join(sorted(dues))})
-        if not it["due"] and any(RELATIVE_DATE.search(s["evidence"]) for s in it["sources"]):
+        unresolved = [s for s in it["sources"] if s.get("date_words") and not s.get("due")]
+        if not it["due"] and unresolved:
+            issues.append({"code": "nodate", "label": "Date not worked out", "detail": unresolved[0].get("date_note") or ""})
+        elif not it["due"] and any(RELATIVE_DATE.search(s["evidence"]) for s in it["sources"]):
             issues.append({"code": "nodate", "label": "Date not worked out",
                            "detail": "The source mentions a day or date, but no due date was set."})
         if it["status"] == "done":
@@ -338,6 +527,9 @@ def annotate(items):
         if len(it["sources"]) > 3 or ";" in it["title"]:
             issues.append({"code": "merge", "label": "Possibly over-merged",
                            "detail": f"{len(it['sources'])} source lines were folded into one item. Some may be separate tasks."})
+        if any(s.get("instruction_text") for s in it["sources"]):
+            issues.append({"code": "inject", "label": "Instruction-like text in source",
+                           "detail": "A source file contains text that reads like instructions to the AI. Check this item by hand."})
         if it["why"] == "Not ranked by the model.":
             issues.append({"code": "unranked", "label": "Not ranked", "detail": "The ranking pass skipped this item; it got 'normal' by default."})
         it["issues"] = issues
@@ -379,19 +571,27 @@ def scan_once():
         changed = True
     for rel, p in sorted(present.items()):
         h = file_hash(p)
-        if known.get(rel, {}).get("hash") == h:
+        prev = known.get(rel, {})
+        if prev.get("hash") == h:
             continue
+        if prev.get("failed_hash") == h and prev.get("retry_at", 0) > time.time():
+            continue  # failed recently; wait for its retry time
         with lock:
             state["status"] = f"reading {rel}"
         log(f"reading {rel}")
         t = time.time()
         try:
             items, note, meta = extract(p, rel)
-        except Exception as e:  # spike: surface, keep going
-            items, note, meta = [], f"error: {e}", {}
+            record = {"hash": h, "items": items, "note": note, **meta}
+        except Exception as e:  # don't save the hash, so the file is read again later
+            tries = prev.get("errors", 0) + 1 if prev.get("failed_hash") == h else 1
+            wait = RETRY_WAITS[min(tries, len(RETRY_WAITS)) - 1]
+            items, note = [], f"error (try {tries}, retrying in {wait // 60} min): {e}"
+            record = {"hash": None, "failed_hash": h, "errors": tries, "retry_at": time.time() + wait,
+                      "items": [], "note": note}
         log(f"  {len(items)} items in {time.time() - t:.1f}s" + (f" ({note})" if note else ""))
         with lock:
-            state["files"][rel] = {"hash": h, "items": items, "note": note, **meta}
+            state["files"][rel] = record
         changed = True
     if changed:
         with lock:
@@ -405,6 +605,9 @@ def scan_once():
         STATE.write_text(json.dumps(state, indent=1))
     with lock:
         state["status"] = "watching"
+
+
+RETRY_WAITS = [60, 300, 1800]  # seconds: 1 min, 5 min, then every 30 min
 
 
 def watcher():

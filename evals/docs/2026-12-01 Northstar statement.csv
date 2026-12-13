@@ -1,0 +1,3 @@
+statement_date,invoice,description,amount,due_date,status
+2026-12-01,NP-88213,Counter sale 27 Nov,1240.00,2026-12-10,OPEN
+2026-12-01,NP-88290,Counter sale 30 Nov,386.15,2026-12-17,OPEN

@@ -1,0 +1,17 @@
+{
+ "today": "2026-12-02",
+ "items": [
+  {
+   "title": "Hendricks rough-in inspection",
+   "kind": "event",
+   "due": "2026-12-11",
+   "status": "open"
+  },
+  {
+   "title": "Finish Hendricks rough-in",
+   "kind": "deadline",
+   "due": "2026-12-10",
+   "status": "open"
+  }
+ ]
+}

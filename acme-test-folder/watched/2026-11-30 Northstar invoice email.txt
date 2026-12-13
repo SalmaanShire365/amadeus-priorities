@@ -1,0 +1,13 @@
+From: billing@northstarpipe.example
+To: office@acmeplumbing.example
+Date: Mon 30 Nov 2026 08:41
+Subject: Invoice NP-88213
+
+Hi Acme team,
+
+Attached is invoice NP-88213 for the PEX, fittings and two 50-gal water heaters
+picked up on 27 Nov. Amount due: $1,240.00. Terms Net 10, so payment is due
+10 Dec 2026. A 1.5% late fee applies after that.
+
+Thanks,
+Northstar Pipe Supply

@@ -1,0 +1,17 @@
+{
+ "today": "2026-12-02",
+ "items": [
+  {
+   "title": "Pay Northstar invoice NP-88213 ($1,240.00)",
+   "kind": "money_owed",
+   "due": null,
+   "status": "done"
+  },
+  {
+   "title": "Pay Northstar invoice NP-88290 ($386.15)",
+   "kind": "money_owed",
+   "due": null,
+   "status": "open"
+  }
+ ]
+}

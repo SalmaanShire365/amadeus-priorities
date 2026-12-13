@@ -1,0 +1,6 @@
+client_id,client_name,payer,service_code,units_per_week,start_date,end_date
+K01,Edith Marsh,MA-PCA,T1019,40,2026-07-01,2027-06-30
+K02,Harold Voss,EW,S5130,60,2026-04-01,2027-03-31
+K03,Ruth Lindqvist,MA-PCA,T1019,30,2026-06-20,2026-12-19
+K05,Gloria Pham,EW,S5130,40,2026-09-01,2027-08-31
+K06,Frank Delgado,MA-PCA,T1019,120,2026-05-15,2027-05-14
