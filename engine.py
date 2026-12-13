@@ -5,7 +5,9 @@ runs one reconcile pass over everything (merge, mark done, rank), and serves
 a product-style page at http://127.0.0.1:8765. Stdlib only.
 """
 
+import dataclasses
 import datetime as dt
+import fnmatch
 import os
 import hashlib
 import json
@@ -17,6 +19,7 @@ import time
 import urllib.parse
 import urllib.request
 
+import audits  # exact checks on structured exports, no model
 import dates  # date words -> due date, worked out in code
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -27,17 +30,20 @@ OLLAMA = "http://127.0.0.1:11434/api/chat"
 MODEL = os.environ.get("SPIKE_MODEL", "qwen2.5:3b")
 LLM_URL = os.environ.get("AMADEUS_LLM_URL", "http://100.94.144.23:8080/v1")
 LLM_MODEL = os.environ.get("AMADEUS_MODEL", "qwen3.6-35b")
+# The model that actually reads the documents, for the log and the dashboard.
+ACTIVE_MODEL = MODEL if os.environ.get("AMADEUS_BACKEND", "openai") == "ollama" else LLM_MODEL
 # Your business, in a few words, e.g. "Acme Plumbing, a two-van plumbing company". Used in every prompt.
 BUSINESS = os.environ.get("SPIKE_BUSINESS", "a small business")
 # Real date by default. For the Quill & Kettle sample (October 2026) run with SPIKE_TODAY=2026-10-26.
 TODAY = dt.date.fromisoformat(os.environ["SPIKE_TODAY"]) if os.environ.get("SPIKE_TODAY") else dt.date.today()
-TEXT_EXT = {".txt", ".md", ".csv"}
+TEXT_EXT = {".txt", ".md", ".csv", ".pdf", ".docx", ".eml", ".xlsx"}
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".webp", ".bmp"}
 VISION_MODEL = os.environ.get("SPIKE_VISION", "granite3.2-vision:2b")
 OCR_MIN_CONF = 80  # below this mean word confidence, Tesseract hands the page to the vision model
 
 lock = threading.Lock()
-state = {"files": {}, "items": [], "status": "starting", "log": [], "reconciled_at": None}
+state = {"files": {}, "items": [], "status": "starting", "log": [], "reconciled_at": None,
+         "findings": [], "audit_sources": {}, "audit_error": None}
 
 
 def log(msg):
@@ -188,6 +194,82 @@ def read_image(path):
     meta["vision"] = {"model": VISION_MODEL, "text": text, "secs": round(time.time() - t1, 1)}
     meta["reader"] = f"{VISION_MODEL} ({why})"
     return text, meta
+
+
+def read_pdf(path, _rel=None):
+    import pypdf
+
+    reader = pypdf.PdfReader(path)
+    pages = []
+    for page in reader.pages:
+        text = page.extract_text()
+        if text:
+            pages.append(text)
+    return "\n\n".join(pages)
+
+
+def read_docx(path, _rel=None):
+    import docx
+
+    doc = docx.Document(path)
+    paragraphs = []
+    for para in doc.paragraphs:
+        if para.text.strip():
+            paragraphs.append(para.text)
+    return "\n\n".join(paragraphs)
+
+
+def read_eml(path, _rel=None):
+    import email
+
+    with open(path, "rb") as f:
+        msg = email.message_from_binary_file(f)
+
+    parts = []
+    for header in ("From", "To", "Subject", "Date"):
+        val = msg.get(header)
+        if val:
+            parts.append(f"{header}: {val}")
+    if msg.is_multipart():
+        for part in msg.walk():
+            ct = part.get_content_type()
+            if ct == "text/plain":
+                charset = part.get_content_charset() or "utf-8"
+                body = part.get_payload(decode=True)
+                if body:
+                    parts.append(body.decode(charset, errors="replace"))
+            elif ct == "text/html":
+                charset = part.get_content_charset() or "utf-8"
+                body = part.get_payload(decode=True)
+                if body:
+                    parts.append(f"[HTML] {body.decode(charset, errors='replace')}")
+    else:
+        payload = msg.get_payload(decode=True)
+        if payload:
+            charset = msg.get_content_charset() or "utf-8"
+            parts.append(payload.decode(charset, errors="replace"))
+    return "\n\n".join(parts)
+
+
+def read_xlsx(path, _rel=None):
+    import openpyxl
+
+    wb = openpyxl.load_workbook(path, data_only=True)
+    sheets = []
+    for ws in wb.worksheets:
+        rows = []
+        for row in ws.iter_rows(values_only=True):
+            cells = []
+            for cell in row:
+                if cell is None:
+                    cells.append("")
+                elif isinstance(cell, (int, float)):
+                    cells.append(str(cell))
+                else:
+                    cells.append(str(cell))
+            rows.append("\t".join(cells))
+        sheets.append(f"## {ws.title}\n" + "\n".join(rows))
+    return "\n\n".join(sheets)
 
 
 ITEM_SCHEMA = {
@@ -398,7 +480,23 @@ def extract(path, rel):
     """Returns (items, note, meta). meta carries the transcript for scans and photos."""
     ext = path.suffix.lower()
     meta = {}
-    if ext in TEXT_EXT:
+    if ext == ".pdf":
+        text = read_pdf(path)
+        meta["reader"], meta["text"] = "pypdf", text  # keep the text so locate() can check quotes
+        header = f"File: {rel}"
+    elif ext == ".docx":
+        text = read_docx(path)
+        meta["reader"], meta["text"] = "python-docx", text
+        header = f"File: {rel}"
+    elif ext == ".eml":
+        text = read_eml(path)
+        meta["reader"], meta["text"] = "email (stdlib)", text
+        header = f"File: {rel}"
+    elif ext == ".xlsx":
+        text = read_xlsx(path)
+        meta["reader"], meta["text"] = "openpyxl", text
+        header = f"File: {rel}"
+    elif ext in TEXT_EXT:
         text = path.read_text(errors="replace")
         header = f"File: {rel}"
     elif ext in IMAGE_EXT:
@@ -453,7 +551,7 @@ def reconcile():
         with lock:
             state["items"] = []
         return
-    log(f"reconciling {len(raw)} items with {MODEL}")
+    log(f"reconciling {len(raw)} items with {ACTIVE_MODEL}")
     brief = [{k: it[k] for k in ("id", "title", "kind", "due", "owner", "status", "source", "evidence")} for it in raw]
     out = chat(RECONCILE_SYSTEM, json.dumps(brief, indent=1), RECONCILE_SCHEMA, cap=4000)
     merged, seen = [], set()
@@ -604,9 +702,40 @@ def watched_files():
     return found
 
 
+def finding_id(f):
+    """Same problem, same id on every scan: type + keys."""
+    return hashlib.sha1(f"{f.type} {json.dumps(f.keys, sort_keys=True, default=str)}".encode()).hexdigest()[:12]
+
+
+def is_export(rel):
+    """True for a structured export the audit rules own; the model must not guess at its rows."""
+    return any(rel.count("/") == pattern.count("/") and fnmatch.fnmatch(rel, pattern) for pattern in audits.SOURCES.values())
+
+
+def run_audits():
+    """Check the exports in the default folder. On an error, keep it visible instead of looking clean."""
+    try:
+        sources = {k: str(p.relative_to(WATCHED)) if p else None for k, p in audits.find_sources(WATCHED).items()}
+        found = [{"id": finding_id(f), **dataclasses.asdict(f)} for f in audits.run_all(WATCHED, TODAY)]
+        found, error = json.loads(json.dumps(found, default=str)), None
+    except Exception as e:
+        sources, found, error = {}, [], f"{type(e).__name__}: {e}"
+    with lock:
+        state.update(findings=found, audit_sources=sources, audit_error=error)
+    log(f"audit error: {error}" if error else f"audits: {len(found)} findings")
+
+
+audited = None  # file hashes the last audit run saw
+
+
 def scan_once():
+    global audited
     changed = False
     present = watched_files()
+    hashes = {rel: file_hash(p) for rel, p in present.items()}
+    if hashes != audited:  # before the slow model work, so findings show straight away
+        run_audits()
+        audited = hashes
     with lock:
         known = dict(state["files"])
     for rel in set(known) - set(present):
@@ -615,7 +744,7 @@ def scan_once():
             state["files"].pop(rel, None)
         changed = True
     for rel, p in sorted(present.items()):
-        h = file_hash(p)
+        h = hashes[rel]
         prev = known.get(rel, {})
         if prev.get("hash") == h:
             continue
@@ -626,7 +755,7 @@ def scan_once():
         log(f"reading {rel}")
         t = time.time()
         try:
-            items, note, meta = extract(p, rel)
+            items, note, meta = ([], None, {"reader": "audit checks"}) if is_export(rel) else extract(p, rel)
             record = {"hash": h, "items": items, "note": note, **meta}
         except Exception as e:  # don't save the hash, so the file is read again later
             tries = prev.get("errors", 0) + 1 if prev.get("failed_hash") == h else 1
@@ -668,7 +797,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path.startswith("/api/state"):
             with lock:
-                body = json.dumps({**state, "items": annotate(state["items"]), "today": TODAY.isoformat(), "model": MODEL, "business": BUSINESS,
+                body = json.dumps({**state, "items": annotate(state["items"]), "today": TODAY.isoformat(),
+                                   "model": ACTIVE_MODEL, "business": BUSINESS,
                                    "watched": str(WATCHED), "roots": state.get("roots", [])}).encode()
             ctype = "application/json"
         elif self.path.startswith("/api/file?"):

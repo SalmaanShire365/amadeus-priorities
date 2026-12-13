@@ -1,4 +1,4 @@
-# AMADEUS Priorities
+# Clearview (AMADEUS Priorities)
 
 A local deadline-and-priority engine for small businesses. Point it at the folders where a business keeps its files (notes, emails, invoices, scanned paper, phone photos of receipts) and it builds one dashboard of what needs attention, ranked, with every item traced back to the exact lines it came from.
 
@@ -92,7 +92,7 @@ SPIKE_BUSINESS="Quill & Kettle, a small online tea shop" SPIKE_TODAY=2026-10-26 
 | Backend | `engine.py`, Python standard library only: `http.server`, a watcher thread, JSON state file |
 | Models | Ollama; structured JSON output for extraction and ranking |
 | OCR | Tesseract, falling back to a local vision model |
-| Frontend | `index.html`, plain JavaScript, inline SVG timeline, polls `/api/state` every 3 seconds |
+| Frontend | `index.html` (Clearview design), plain JavaScript, inline SVG timeline, polls `/api/state` every 3 seconds |
 
 ## Not built yet
 

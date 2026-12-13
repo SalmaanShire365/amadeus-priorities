@@ -1,18 +1,18 @@
-# AMADEUS Priorities: agent instructions
+# Clearview (repo: amadeus-priorities): agent instructions
 
 Read this before every task. `CLAUDE.md` is a symlink to this file.
 
 ## What this is
 A local back-office auditor for small home-care and assisted-living businesses. It watches a folder of
 exports and paperwork, runs exact audit checks on structured data, uses a local model only to read messy text
-(letters, emails, notes), and shows every finding with proof. The current plan is in `PLAN.md`; do one step
-at a time and stop when that step's test passes.
+(letters, emails, notes), and shows every finding with proof. The current plan is in `PLAN.md` and
+the design for the remaining work is in `DESIGN.md`; do one section at a time and stop when its test passes.
 
 ## Layout
 - `engine.py`: watcher, readers, model calls (extract, reconcile), stdlib HTTP server on :8765, `state.json`
 - `audits.py`: deterministic audit rules (hours vs billing, credentials, authorizations, purchasing)
 - `dates.py`: turns date words into due dates. All date maths goes here, never in the model.
-- `index.html`: the dashboard (plain JS, polls `/api/state`)
+- `index.html`: the Clearview dashboard (plain JS, polls `/api/state`). See `DESIGN.md` section 3 before editing it.
 - `eval.py`: extraction accuracy on `evals/` (Acme). `tests/`: unit tests.
 - `samples/larkspur-home-care/`: fictional demo agency; `labels.json` holds the expected answers
 

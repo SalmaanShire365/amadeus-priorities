@@ -35,6 +35,14 @@ owner actions (done / snooze / correct) ──> state.json + evals/corrections.j
   (`http://100.94.144.23:8080/v1`, model `qwen3.6-35b`). Keep Ollama working as a fallback backend.
 - `audits.py` never calls a model. `dates.py` does all date maths.
 
+## Status (13 Dec 2026)
+- Done: steps 1, 2, 3. The Clearview dashboard replaced the old page.
+- Step 4: findings are in `/api/state` with stable ids, and exports in their folders skip the model. Still to do:
+  recognise exports by their columns (`DESIGN.md` A).
+- Step 5: reading letters and emails works; the test is missing (`DESIGN.md` B).
+- Step 8: done except the email digest and related documents (`DESIGN.md` C and D).
+- Next: `DESIGN.md` A to G, in order.
+
 ## Steps
 
 Each step is one session: OpenCode builds it, you review the diff, run the test, commit.

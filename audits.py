@@ -207,16 +207,22 @@ def audit_purchasing(pos, invoices, pfile, ifile) -> list[Finding]:
 
 # ---- entry point --------------------------------------------------------------------------
 
+SOURCES = {  # export -> where it lives in the watched folder; the newest file name wins
+    "visits": "timesheets/*.csv", "claims": "billing/*.csv",
+    "rates": "reference/payer_rates.csv", "auths": "reference/service_authorizations.csv",
+    "creds": "hr/*.xlsx", "pos": "purchasing/purchase_orders.csv",
+    "invoices": "purchasing/vendor_invoices.csv",
+}
+
+
+def find_sources(watched: Path) -> dict:
+    """{export: path or None} for every export the checks use."""
+    hits = {k: sorted(watched.glob(pattern)) for k, pattern in SOURCES.items()}
+    return {k: v[-1] if v else None for k, v in hits.items()}
+
+
 def run_all(watched: Path, today: date) -> list[Finding]:
-    def find(pattern):
-        hits = sorted(watched.glob(pattern))
-        return hits[-1] if hits else None
-    p = {
-        "visits": find("timesheets/*.csv"), "claims": find("billing/*.csv"),
-        "rates": find("reference/payer_rates.csv"), "auths": find("reference/service_authorizations.csv"),
-        "creds": find("hr/*.xlsx"), "pos": find("purchasing/purchase_orders.csv"),
-        "invoices": find("purchasing/vendor_invoices.csv"),
-    }
+    p = find_sources(watched)
     rel = {k: str(v.relative_to(watched)) for k, v in p.items() if v}
     visits = read_csv(p["visits"]) if p["visits"] else []
     claims = read_csv(p["claims"]) if p["claims"] else []
