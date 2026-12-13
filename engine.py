@@ -25,6 +25,8 @@ WATCHED = HERE / "watched"
 STATE = HERE / "state.json"
 OLLAMA = "http://127.0.0.1:11434/api/chat"
 MODEL = os.environ.get("SPIKE_MODEL", "qwen2.5:3b")
+LLM_URL = os.environ.get("AMADEUS_LLM_URL", "http://100.94.144.23:8080/v1")
+LLM_MODEL = os.environ.get("AMADEUS_MODEL", "qwen3.6-35b")
 # Your business, in a few words, e.g. "Acme Plumbing, a two-van plumbing company". Used in every prompt.
 BUSINESS = os.environ.get("SPIKE_BUSINESS", "a small business")
 # Real date by default. For the Quill & Kettle sample (October 2026) run with SPIKE_TODAY=2026-10-26.
@@ -50,25 +52,47 @@ class RunawayOutput(Exception):
 
 
 def _chat_once(system, user, schema, cap, temperature):
-    body = {
-        "model": MODEL,
-        "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-        "format": schema,
-        "stream": False,
-        "keep_alive": "30m",  # don't unload between files
-        "options": {"num_ctx": 8192, "temperature": temperature, "num_predict": cap},
-    }
-    if MODEL.startswith("qwen3"):
-        body["think"] = False
-    req = urllib.request.Request(OLLAMA, json.dumps(body).encode(), {"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=300) as r:
-        res = json.loads(r.read())
-    if res.get("done_reason") == "length":
-        raise RunawayOutput(f"stopped at the {cap}-token cap")
-    try:
-        return json.loads(res["message"]["content"])
-    except json.JSONDecodeError as e:
-        raise RunawayOutput(f"output isn't valid JSON ({e})")
+    backend = os.environ.get("AMADEUS_BACKEND", "openai")
+    
+    if backend == "ollama":
+        body = {
+            "model": MODEL,
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+            "format": schema,
+            "stream": False,
+            "keep_alive": "30m",
+            "options": {"num_ctx": 8192, "temperature": temperature, "num_predict": cap},
+        }
+        if MODEL.startswith("qwen3"):
+            body["think"] = False
+        req = urllib.request.Request(OLLAMA, json.dumps(body).encode(), {"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=300) as r:
+            res = json.loads(r.read())
+        if res.get("done_reason") == "length":
+            raise RunawayOutput(f"stopped at the {cap}-token cap")
+        try:
+            return json.loads(res["message"]["content"])
+        except json.JSONDecodeError as e:
+            raise RunawayOutput(f"output isn't valid JSON ({e})")
+    else:
+        # OpenAI-compatible
+        payload = {
+            "model": LLM_MODEL,
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+            "max_tokens": cap,
+            "temperature": temperature,
+            "response_format": {"type": "json_schema", "json_schema": {"name": "engine", "schema": schema}},
+            "chat_template_kwargs": {"enable_thinking": False},
+        }
+        req = urllib.request.Request(f"{LLM_URL}/chat/completions", json.dumps(payload).encode(), {"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=300) as r:
+            res = json.loads(r.read())
+        if res.get("choices", [{}])[0].get("finish_reason") == "length":
+            raise RunawayOutput(f"stopped at the {cap}-token cap")
+        try:
+            return json.loads(res["choices"][0]["message"]["content"])
+        except json.JSONDecodeError as e:
+            raise RunawayOutput(f"output isn't valid JSON ({e})")
 
 
 def chat(system, user, schema, cap=1200):
@@ -100,12 +124,33 @@ def image_b64(path, max_side=1280):
 
 
 def vision_read(path, model=None):
+    backend = os.environ.get("AMADEUS_BACKEND", "openai")
     model = model or VISION_MODEL
-    body = {"model": model, "stream": False, "options": {"num_ctx": 4096, "temperature": 0},
-            "messages": [{"role": "user", "content": VISION_PROMPT, "images": [image_b64(path)]}]}
-    req = urllib.request.Request(OLLAMA, json.dumps(body).encode(), {"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=900) as r:
-        return json.loads(r.read())["message"]["content"].strip()
+    img_b64 = image_b64(path)
+    
+    if backend == "ollama":
+        body = {"model": model, "stream": False, "options": {"num_ctx": 4096, "temperature": 0},
+                "messages": [{"role": "user", "content": VISION_PROMPT, "images": [img_b64]}]}
+        req = urllib.request.Request(OLLAMA, json.dumps(body).encode(), {"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=900) as r:
+            return json.loads(r.read())["message"]["content"].strip()
+    else:
+        # OpenAI-compatible
+        payload = {
+            "model": LLM_MODEL,
+            "messages": [
+                {"role": "user", "content": [
+                    {"type": "text", "text": VISION_PROMPT},
+                    {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{img_b64}"}}
+                ]}
+            ],
+            "stream": False,
+            "max_tokens": 2048,
+            "temperature": 0,
+        }
+        req = urllib.request.Request(f"{LLM_URL}/chat/completions", json.dumps(payload).encode(), {"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=900) as r:
+            return json.loads(r.read())["choices"][0]["message"]["content"].strip()
 
 
 def tesseract_read(path):
