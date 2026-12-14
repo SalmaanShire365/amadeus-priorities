@@ -220,7 +220,7 @@ HEADERS = {
     "claims": ["claim_id", "units", "rate", "amount"],
     "rates": ["payer", "service_code", "rate_per_unit"],
     "auths": ["client_id", "units_per_week", "end_date"],
-    "creds": ["caregiver_id", "name"],
+    "creds": ["caregiver_id", "name"],  # plus a column ending in _expires, see identify()
     "pos": ["po_number", "order_date", "qty"],
     "invoices": ["invoice_number", "po_number", "received_date", "total"],
 }
@@ -254,6 +254,8 @@ def identify(path: Path) -> str | None:
     best: str | None = None
     best_count = 0
     for key, pattern in HEADERS.items():
+        if key == "creds" and not any(h.endswith("_expires") for h in headers):
+            continue  # a staff phone list has ids and names too
         matched = sum(1 for h in pattern if h in headers)
         if matched > best_count:
             best_count = matched

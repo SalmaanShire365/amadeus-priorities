@@ -71,10 +71,18 @@ def test_identify_creds():
         from openpyxl import Workbook
         wb = Workbook()
         ws = wb.active
-        ws.append(["caregiver_id", "name"])
-        ws.append(["cg1", "Bob"])
+        ws.append(["Caregiver ID", "Name", "CPR expires"])
+        ws.append(["cg1", "Bob", "2027-08-14"])
         wb.save(f)
         assert identify(f) == "creds"
+
+
+def test_staff_phone_list_is_not_the_credentials_export():
+    with TemporaryDirectory() as td:
+        f = Path(td) / "staff_phone_list.csv"
+        f.write_text("caregiver_id,name,phone\nC06,Ben Carter,555-0106\n")
+        assert identify(f) is None
+        assert find_sources(Path(td))["creds"] is None
 
 
 def test_identify_pos():
@@ -132,6 +140,7 @@ if __name__ == "__main__":
     test_identify_rates()
     test_identify_auths()
     test_identify_creds()
+    test_staff_phone_list_is_not_the_credentials_export()
     test_identify_pos()
     test_identify_invoices()
     test_find_sources_fallback_to_headers()
