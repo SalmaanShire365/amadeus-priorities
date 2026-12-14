@@ -1433,7 +1433,7 @@ const PAGES = {
     return heading("Start with the files you already have.", "Letters, emails, reports, spreadsheets and paperwork photos. New and changed files are read automatically.") +
       `<section class="uploadzone"><h3>Add reports, notes or photos</h3><p>PDF · Word DOCX · Excel XLSX · CSV · TXT / Markdown · email EML · JPG, PNG, WebP and TIFF photos<br>Choose files or drop them anywhere on this page.</p>
       <div class="actions"><button class="btn" data-pick="files">Choose files</button><button class="btn secondary" data-pick="folder">Choose a folder</button></div>${uploadNote ? `<p role="status">${E(uploadNote)}</p>` : ""}</section>
-      <p class="sectionnote">Added files are copied to <span class="mono">watched/added</span> and read for dates and requests. Exports for the audit checks must go in the folders listed under <button class="linktext" data-nav="inputs">What to provide</button>.</p>` +
+      <p class="sectionnote">Added files are copied to <span class="mono">watched/added</span> and read for dates and requests. Exports for the audit checks are recognised by their columns. Upload them anywhere in the watched folder and the checks will find them. They must also go in the folders listed under <button class="linktext" data-nav="inputs">What to provide</button>.</p>` +
       table("Documents", plural(files.length, "file"), ["File", "Read by", "Items found", "Status"], files.map(([name, f]) => `<tr><td><b>${E(base(name))}</b><span class="muted">${E(name)}</span></td><td>${E(readBy(f))}</td><td class="num">${f.items.length}</td><td>${f.hash === null ? pill("Could not read", "bad") : f.note ? pill("Read with a note", "warn") : pill("Read", "good")} ${used.has(name) ? pill("Used in checks", "info") : ""}${f.note ? `<span class="muted">${E(f.note)}</span>` : ""}</td></tr>`), "No files yet. Add some above.") +
       `<section class="card"><h2>Watch another folder</h2><p class="small">Paste a folder path, such as a synced Google Drive or network share. Files stay where they are. These files are read for dates and requests, not for the audit checks.</p>
       ${(S.roots || []).map(r => `<div class="statusline"><span class="mono">${E(r)}</span><button class="textbtn" data-unwatch="${E(r)}">Stop watching</button></div>`).join("")}
@@ -1441,7 +1441,7 @@ const PAGES = {
   },
   inputs() {
     return heading("Typical exports and where they go.", "Save each export in its place inside the watched folder. The checks run again whenever a file changes.") +
-      `<div class="notice">Files are matched by folder and name. When a folder holds several exports, the last one by file name is used.</div><div class="checksgrid">${Object.entries(EXPORTS).map(([k, [name, path, why]]) => {
+      `<div class="notice">Files are matched by folder and name. Unregistered uploads are matched by their columns. When a folder holds several exports, the last one by file name is used.</div><div class="checksgrid">${Object.entries(EXPORTS).map(([k, [name, path, why]]) => {
         const got = (S.audit_sources || {})[k];
         return `<section class="docchip"><b>${name}</b>${got ? pill("Found", "good") : pill("Not found", "warn")}<p style="margin-top:10px">${why}</p><div class="mono">${E(got || path)}</div></section>`; }).join("")}</div>
       <section class="card"><h2>Watched folder</h2><p class="mono">${E(S.watched)}</p><p class="small">Letters, emails and notes can go anywhere in this folder.</p></section>`;

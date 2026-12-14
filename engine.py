@@ -709,7 +709,12 @@ def finding_id(f):
 
 def is_export(rel):
     """True for a structured export the audit rules own; the model must not guess at its rows."""
-    return any(rel.count("/") == pattern.count("/") and fnmatch.fnmatch(rel, pattern) for pattern in audits.SOURCES.values())
+    if any(rel.count("/") == pattern.count("/") and fnmatch.fnmatch(rel, pattern) for pattern in audits.SOURCES.values()):
+        return True
+    full = WATCHED / rel
+    if full.is_file() and full.suffix in (".csv", ".xlsx"):
+        return audits.identify(full) is not None
+    return False
 
 
 def run_audits():

@@ -214,11 +214,70 @@ SOURCES = {  # export -> where it lives in the watched folder; the newest file n
     "invoices": "purchasing/vendor_invoices.csv",
 }
 
+# Column patterns that identify each export when folder patterns don't match
+HEADERS = {
+    "visits": ["visit_id", "clock_in", "clock_out", "minutes"],
+    "claims": ["claim_id", "units", "rate", "amount"],
+    "rates": ["payer", "service_code", "rate_per_unit"],
+    "auths": ["client_id", "units_per_week", "end_date"],
+    "creds": ["caregiver_id", "name"],
+    "pos": ["po_number", "order_date", "qty"],
+    "invoices": ["invoice_number", "po_number", "received_date", "total"],
+}
+
+
+def _read_headers(path: Path) -> list[str] | None:
+    """Return normalised header row for a CSV or XLSX, or None if unreadable."""
+    try:
+        if path.suffix == ".xlsx":
+            from openpyxl import load_workbook
+            ws = load_workbook(path, read_only=True, data_only=True).active
+            row = next(ws.iter_rows(values_only=True), None)
+            if row is None:
+                return None
+            return [str(h).strip().lower().replace(" ", "_") for h in row]
+        if path.suffix == ".csv":
+            with open(path, newline="") as f:
+                reader = csv.DictReader(f)
+                if reader.fieldnames:
+                    return [h.strip().lower().replace(" ", "_") for h in reader.fieldnames]
+    except Exception:
+        pass
+    return None
+
+
+def identify(path: Path) -> str | None:
+    """Return the export key that matches this file's headers, or None."""
+    headers = _read_headers(path)
+    if headers is None:
+        return None
+    best: str | None = None
+    best_count = 0
+    for key, pattern in HEADERS.items():
+        matched = sum(1 for h in pattern if h in headers)
+        if matched > best_count:
+            best_count = matched
+            best = key
+    if best is not None and (best_count >= 3 or best_count == len(HEADERS[best])):
+        return best
+    return None
+
 
 def find_sources(watched: Path) -> dict:
     """{export: path or None} for every export the checks use."""
     hits = {k: sorted(watched.glob(pattern)) for k, pattern in SOURCES.items()}
-    return {k: v[-1] if v else None for k, v in hits.items()}
+    result = {k: v[-1] if v else None for k, v in hits.items()}
+    # Fallback: for exports still missing, search all files by header
+    missing = [k for k, p in result.items() if p is None]
+    if missing:
+        for f in sorted(watched.rglob("*")):
+            if not f.is_file() or f.suffix not in (".csv", ".xlsx"):
+                continue
+            key = identify(f)
+            if key in missing and result[key] is None:
+                result[key] = f
+                missing.remove(key)
+    return result
 
 
 def run_all(watched: Path, today: date) -> list[Finding]:
