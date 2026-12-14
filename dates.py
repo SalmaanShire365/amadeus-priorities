@@ -60,6 +60,105 @@ def explicit_date(s, anchor=None):
     return None
 
 
+# ---------------------------------------------------------------- number words for notice regex
+
+NUMBER_WORDS = {
+    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
+    "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+    "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15,
+    "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19, "twenty": 20,
+    "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70,
+    "eighty": 80, "ninety": 90,
+}
+
+# "within 30 days of this notice", "within thirty (30) days of this letter", etc.
+NOTICE = re.compile(
+    r"\b(?:(?:within|no\s+later\s+than|not\s+later\s+than)\s+)?"
+    r"(\d+|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[- ](?:one|two|three|four|five|six|seven|eight|nine))?"
+    r"|" + "|".join(sorted(NUMBER_WORDS, key=len, reverse=True)) + r")"
+    r"(?:\s*\((\d+)\))?"
+    r"\s+(?:calendar\s+)?(?:business\s+|working\s+)?(?:day|week)s?\s+"
+    r"(?:of|from|after)\s+"
+    r"(?:the\s+date\s+of\s+)?"
+    r"(?:this|the)\s+"
+    r"(?:notice|letter|email|e-mail|message|order|notification)\b",
+    re.I,
+)
+
+
+def notice_offset(words):
+    """Parse a relative-to-notice phrase. Returns (n, unit, business) or None."""
+    m = NOTICE.search(words)
+    if not m:
+        return None
+    word = m.group(1).lower()
+    digits = m.group(2)
+    if word.isdigit():
+        n = int(word)
+    else:
+        n = sum(NUMBER_WORDS.get(p, 0) for p in re.split(r"[- ]", word)) or None
+    if digits:
+        n = int(digits)
+    unit = "days" if "day" in m.group(0).lower() else "weeks"
+    business = unit == "days" and bool(re.search(r"business|working", m.group(0), re.I))
+    if n is None or n == 0:
+        return None
+    return (n, unit, business)
+
+
+# ---------------------------------------------------------------- document date helpers
+
+def document_date(text, file_name=""):
+    """(date, how) — the date the email or letter was written.
+
+    (a) first email header Date:/Sent: line,
+    (b) letter date line in the first 15 non-empty lines,
+    (c) ISO date in file_name.
+    Returns (None, "no date on the email or letter") when nothing is found.
+    """
+    # (a) email header Date:/Sent:
+    for line in text.splitlines():
+        if re.search(r"^(date:|sent:)\s", line, re.I):
+            d = explicit_date(line)
+            if d:
+                return d, "Date: header"
+    # (b) letter date line — first 15 non-empty lines, standalone date
+    count = 0
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        count += 1
+        if count > 15:
+            break
+        d = explicit_date(stripped)
+        rest = re.sub(r"^date:", "", stripped, flags=re.I)
+        for rx in (ISO, D_MON_Y, MON_D_Y, DOW_ONLY):
+            rest = rx.sub("", rest, count=1)
+        if d and not re.search(r"\w", rest):  # the line is only a date
+            return d, "date line in the letter"
+    # (c) file name
+    m = ISO.search(file_name)
+    if m:
+        return _date(*map(int, m.groups())), "file name"
+    return None, "no date on the email or letter"
+
+
+def add_offset(anchor, n, unit, business):
+    """Add n unit(s) to anchor. Business/working days skip weekends."""
+    if business:
+        remaining = n
+        current = anchor
+        while remaining > 0:
+            current = current + dt.timedelta(days=1)
+            if current.weekday() < 5:  # Mon-Fri
+                remaining -= 1
+        return current
+    if unit == "weeks":
+        return anchor + dt.timedelta(days=n * 7)
+    return anchor + dt.timedelta(days=n)
+
+
 # ---------------------------------------------------------------- anchors
 
 HEADER = re.compile(r"^\s*(date:|sent:|\[|-\s|\*\s|voicemail|\d{4}-\d{2}-\d{2})", re.I)
@@ -110,6 +209,14 @@ def resolve(words, anchor):
     if not words:
         return None, "no date words"
     w = words.lower()
+    # --- notice-relative ---
+    no = notice_offset(words)
+    if no:
+        if anchor is not None:
+            n, unit, business = no
+            return add_offset(anchor, n, unit, business), "days from the notice"
+        return None, "relative words but no anchor"
+    # --- explicit date ---
     d = explicit_date(words, anchor)
     if d:
         return d, "written date"
@@ -169,6 +276,16 @@ def due_for(words, text, evidence, file_name="", mtime=None, today=None):
 
 def _due_for(words, text, evidence, file_name="", mtime=None, today=None):
     anchor, how, strong = anchor_for(text, evidence, file_name, mtime, today)
+    # --- notice-relative ---
+    if words:
+        no = notice_offset(words)
+        if no:
+            doc_date, how_doc = document_date(text, file_name)
+            if doc_date is None:
+                return None, f"'{words}' counts from the date of the email or letter, which isn't known"
+            n, unit, business = no
+            return add_offset(doc_date, n, unit, business), \
+                f"{n} {unit} from the notice date: '{words}' from {doc_date} ({how_doc})"
     if words and explicit_date(words) and not re.search(DOW_ONLY.pattern + r"\s+(the\s+)?\d", words, re.I):
         d = explicit_date(words)
         return d, f"written date ({words})"

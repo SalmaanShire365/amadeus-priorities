@@ -51,7 +51,7 @@ def test_deadlines(monkeypatch=None):
         status = "OK" if found else "MISSING"
         print(f"{dl['id']} ({status}) due={dl['due']} | got: {got}")
 
-    assert len(found_ids) >= 5, (
+    assert len(found_ids) == len(deadlines) == 6, (
         f"Only {len(found_ids)}/6 deadlines found. Missed: {missed}. "
         + "; ".join(
             f"{dl['id']} expected {dl['due']}, got: "
