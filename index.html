@@ -1330,7 +1330,7 @@ td p{margin:7px 0 0;max-width:420px}
 "use strict";
 const $ = id => document.getElementById(id);
 const E = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
-const TABS = [["overview", "Overview", "▦"], ["attention", "Needs attention", "◉"], ["findings", "Audit findings", "◈"],
+const TABS = [["overview", "Overview", "▦"], ["stories", "Stories", "◎"], ["attention", "Needs attention", "◉"], ["findings", "Audit findings", "◈"],
   ["inbox", "Document inbox", "▣"], ["inputs", "What to provide", "◇"], ["activity", "Activity & exports", "↗"]];
 const AREAS = {
   "Hours vs billing": ["billed_more_than_worked", "billed_without_visit", "visit_not_billed", "authorization_exceeded", "rate_mismatch", "overlapping_shifts", "overtime"],
@@ -1375,6 +1375,11 @@ const table = (title, note, heads, rows, empty) => `<section class="card tableca
 
 const items = () => S.items.map((it, i) => ({...it, i}));
 const findings = () => S.findings || [];
+const stories = () => S.stories || [];
+const NEEDS_YOU = ["Needs Attention", "Awaiting Review", "Confirmed"];
+const storyPill = s => pill({"Needs Attention": "Needs attention", "Awaiting Review": "Needs your review"}[s.state] || s.state, {"Needs Attention": "bad", "Awaiting Review": "warn", Resolved: "good"}[s.state]);
+const daysAgo = iso => Math.round((new Date(S.today + "T12:00:00") - new Date(iso + "T12:00:00")) / 864e5);
+const changes = s => s.events.filter(e => !e.history && daysAgo(e.on) <= 7);
 const order = (a, b) => (RANK[a.priority] ?? 9) - (RANK[b.priority] ?? 9) || (a.days ?? 999) - (b.days ?? 999);
 const bucket = it => it.status === "done" ? "done" : it.priority === "urgent" || (it.days !== null && it.days < 0) ? "now" : it.days !== null && it.days <= 7 ? "week" : "later";
 const reading = () => S.status !== "watching";
@@ -1404,6 +1409,16 @@ const PAGES = {
       ${Object.entries(EXPORTS).map(([k, [name]]) => `<div class="statusline"><span>${name}</span>${src[k] ? pill("Found", "good") : pill("Not found", "warn")}</div>`).join("")}
       <p class="sectionnote">Coverage is not a compliance score. A check is skipped when its export is missing.</p></section></div>
       <section class="card"><h2>Next two weeks</h2><p class="small">Each dot is one dated item. Select it to see the source.</p>${timeline(its)}</section>`;
+  },
+  stories() {
+    const all = stories(), need = all.filter(s => NEEDS_YOU.includes(s.state)), changed = all.filter(s => changes(s).length), calm = all.filter(s => s.state === "Resolved" && daysAgo(s.resolved_on) <= 7);
+    const row = (s, text) => `<div class="findrow"><div><b>${E(s.title)}</b><p>${E(text)}</p>${storyPill(s)}</div><button class="textbtn link" data-story="${E(s.id)}">Open story</button></div>`;
+    const block = (title, note, list, text, empty) => `<section class="card"><h2>${title}</h2><p class="small">${note}</p>${list.map(s => row(s, text(s))).join("") || `<div class="empty">${empty}</div>`}</section>`;
+    return heading("One situation, from start to finish.", "A story keeps the proof together: what was found, what changed, and why it is settled.") + auditNotice() +
+      block("What needs my attention?", "Open problems, and changes that need a person to look.", need, s => s.why, S.audit_error ? "The checks could not finish." : "No CPR story needs you right now.") +
+      block("What changed?", "In the last 7 days.", changed, s => { const e = changes(s).at(-1); return `${day(e.on)}: ${e.what}`; }, "No changes in the last 7 days.") +
+      block("What can I stop worrying about?", "Settled in the last 7 days, with the record that proves it.", calm, s => s.why, "Nothing has been settled in the last 7 days.") +
+      `<p class="sectionnote">Stories cover expired and expiring CPR certificates for now. Every other problem is under <button class="linktext" data-nav="findings">Audit findings</button>.</p>`;
   },
   attention() {
     const its = items(), open = its.filter(i => i.status !== "done"), count = b => its.filter(i => bucket(i) === b).length;
@@ -1489,6 +1504,20 @@ function findingDrawer(id) {
     f.evidence.map(e => `<section class="card" style="margin:14px 0;padding:17px"><h3>${E(e.key)}</h3><span class="mono muted">${E(e.file)}</span>${grid(Object.entries(e.row).map(([k, v]) => [k.replace(/_/g, " "), E(v === "" || v === null ? "—" : v), marks.includes(k)]))}</section>`).join("") +
     `<div class="notice">Check the original record before changing a claim, schedule or payment.</div>`;
 }
+function storyDrawer(id) {
+  const s = stories().find(x => x.id === id);
+  if (!s) return null;
+  const card = (title, file, row) => `<section class="card" style="margin:14px 0;padding:17px"><h3>${E(title)}</h3><span class="mono muted">${E(file)}</span>${grid(Object.entries(row).map(([k, v]) => [k.replace(/_/g, " "), E(v === "" || v === null ? "—" : v), k === "cpr_expires"]))}</section>`;
+  const proof = s.facts.filter(f => f.proof && f.status !== "open"), worked = s.events.filter(e => e.history && e.what.startsWith("Worked")).length;
+  return `<div class="eyebrow">Story</div><h2 id="drawer-title">${E(s.title)}</h2>${storyPill(s)}
+    <h3 style="margin-top:22px">Why is this on my screen?</h3><div class="explain">${E(s.why)}</div>
+    ${s.state === "Resolved" && worked ? `<div class="notice">The certificate is current again. The ${plural(worked, "visit")} worked while it was expired ${worked === 1 ? "stays" : "stay"} on record below.</div>` : ""}
+    <h3>Timeline</h3>${s.events.map(e => `<div class="findrow"><span class="num small" style="flex:0 0 82px">${E(day(e.on))}</span><div><b>${E(e.what)}</b><p>${E(e.why)}</p>${e.file ? `<span class="mono muted">${E(e.file)}</span>` : ""}</div></div>`).join("")}
+    ${proof.length ? `<h3 style="margin-top:22px">What the record says now</h3>${proof.map(f => card(s.person, f.proof.file, f.proof.row)).join("")}` : ""}
+    <h3 style="margin-top:22px">What was flagged</h3>${s.facts.map(f => f.rows.map(r => card(r.key, r.file, r.row)).join("")).join("")}
+    ${s.related.length ? `<h3 style="margin-top:22px">May be related</h3><p class="small">These mention the same subject. They do not change this story, and may have their own deadline.</p>${s.related.map(r => `<section class="card" style="margin:14px 0;padding:17px"><h3>${E(base(r.file))}</h3><p class="small">${E(r.why)}</p><div class="excerpt">${r.context.map(([n, line]) => `<div class="${r.start && n >= r.start && n <= r.end ? "hit" : ""}"><span class="ln">${n}</span><span>${E(line) || " "}</span></div>`).join("")}</div><a class="small" href="/api/file?key=${encodeURIComponent(r.file)}" download="${E(base(r.file))}">Download original ↓</a></section>`).join("")}` : ""}
+    <div class="notice">Clearview reads the date in your credentials export. Check the certificate itself before you rely on it.</div>`;
+}
 function itemDrawer(i) {
   const it = items()[i];
   if (!it) return null;
@@ -1514,7 +1543,7 @@ function put(id, html) {  // only touch the page when something changed, and kee
 }
 function drawDrawer() {
   if (!opened) return;
-  const html = opened.kind === "finding" ? findingDrawer(opened.id) : itemDrawer(opened.id);
+  const html = {finding: findingDrawer, story: storyDrawer, item: itemDrawer}[opened.kind](opened.id);
   if (html === null) return closeDrawer();
   if (html === openedHTML) return;
   const old = document.querySelector(".drawer"), top = old?.scrollTop || 0;
@@ -1535,7 +1564,7 @@ function render() {
   st.className = "status" + (!online ? " off" : reading() ? " busy" : "");
   st.lastElementChild.textContent = !online ? "Engine not running" : reading() ? S.status[0].toUpperCase() + S.status.slice(1) : "Up to date";
   if (!S) { put("content", `<div class="empty">${online ? "Loading…" : "Waiting for the engine. Start it with python3 engine.py."}</div>`); return; }
-  const counts = {attention: items().filter(i => bucket(i) === "now").length, findings: findings().length};
+  const counts = {attention: items().filter(i => bucket(i) === "now").length, findings: findings().length, stories: stories().filter(s => NEEDS_YOU.includes(s.state)).length};
   put("nav", TABS.map(([k, n, ic]) => `<button id="nav-${k}" class="${view === k ? "active" : ""}" data-nav="${k}" ${view === k ? 'aria-current="page"' : ""}><span class="ic" aria-hidden="true">${ic}</span>${n}${counts[k] ? `<span class="n">${counts[k]}</span>` : ""}</button>`).join(""));
   put("crumb", `${E(S.business)}<span>/</span>${TABS.find(t => t[0] === view)[1]}`);
   $("reader").textContent = `Documents read by ${S.model}`;
@@ -1582,12 +1611,13 @@ async function setFolder(path, remove) {
 }
 
 document.addEventListener("click", e => {
-  const t = e.target.closest("[data-nav],[data-finding],[data-item],[data-show],[data-pick],[data-export],[data-unwatch],[data-close]");
+  const t = e.target.closest("[data-nav],[data-finding],[data-story],[data-item],[data-show],[data-pick],[data-export],[data-unwatch],[data-close]");
   if (!t) return;
   const d = t.dataset;
   if (d.close !== undefined) closeDrawer();
   else if (d.nav) go(d.nav);
   else if (d.finding) openDrawer("finding", d.finding, t);
+  else if (d.story) openDrawer("story", d.story, t);
   else if (d.item) openDrawer("item", +d.item, t);
   else if (d.show) { show = d.show; render(); }
   else if (d.pick) $("pick-" + d.pick).click();

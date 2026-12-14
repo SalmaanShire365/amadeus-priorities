@@ -21,11 +21,14 @@ import urllib.request
 
 import audits  # exact checks on structured exports, no model
 import dates  # date words -> due date, worked out in code
+import links  # which letters and emails mention a finding
+import stories  # the CPR story: flagged, then resolved with proof
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = pathlib.Path(__file__).parent
-WATCHED = HERE / "watched"
-STATE = HERE / "state.json"
+# Set both to run the demo on its own copy, without touching your real folder or state.
+WATCHED = pathlib.Path(os.environ.get("AMADEUS_WATCHED", HERE / "watched")).resolve()
+STATE = pathlib.Path(os.environ.get("AMADEUS_STATE", HERE / "state.json"))
 OLLAMA = "http://127.0.0.1:11434/api/chat"
 MODEL = os.environ.get("SPIKE_MODEL", "qwen2.5:3b")
 LLM_URL = os.environ.get("AMADEUS_LLM_URL", "http://100.94.144.23:8080/v1")
@@ -43,7 +46,8 @@ OCR_MIN_CONF = 80  # below this mean word confidence, Tesseract hands the page t
 
 lock = threading.Lock()
 state = {"files": {}, "items": [], "status": "starting", "log": [], "reconciled_at": None,
-         "findings": [], "audit_sources": {}, "audit_error": None}
+         "findings": [], "audit_sources": {}, "audit_error": None,
+         "stories": {}}
 
 
 def log(msg):
@@ -723,11 +727,35 @@ def run_audits():
         sources = {k: str(p.relative_to(WATCHED)) if p else None for k, p in audits.find_sources(WATCHED).items()}
         found = [{"id": finding_id(f), **dataclasses.asdict(f)} for f in audits.run_all(WATCHED, TODAY)]
         found, error = json.loads(json.dumps(found, default=str)), None
+        rows = {"creds": audits.read_xlsx(WATCHED / sources["creds"]) if sources["creds"] else []}
+        with lock:
+            told = json.loads(json.dumps(state["stories"]))
+        stories.sync(told, found, sources, json.loads(json.dumps(rows, default=str)), TODAY)
     except Exception as e:
-        sources, found, error = {}, [], f"{type(e).__name__}: {e}"
+        sources, found, error, told = {}, [], f"{type(e).__name__}: {e}", None
     with lock:
         state.update(findings=found, audit_sources=sources, audit_error=error)
+        if told is not None:  # a check that failed must not close or change a story
+            state["stories"] = told
     log(f"audit error: {error}" if error else f"audits: {len(found)} findings")
+
+
+def story_views():
+    """Stories for the page, with the letters and emails that may be about the same thing. Those never change a story."""
+    texts = {rel: f["text"] for rel, f in state["files"].items()
+             if f.get("text") and pathlib.Path(rel).suffix.lower() in (".eml", ".pdf", ".docx")}
+    return [{**s, "related": [{**r, **locate(r["file"], r["words"])} for r in links.related(s["finding"], texts)]}
+            for s in state["stories"].values()]
+
+
+def save_state():
+    """Write beside the old file, then swap, so a crash can't leave half a file."""
+    with lock:
+        body = json.dumps(state, indent=1)
+    part = STATE.with_name(STATE.name + ".part")
+    part.touch(mode=0o600)  # it holds names and letters, so only this user can read it
+    part.write_text(body)
+    part.replace(STATE)
 
 
 audited = None  # file hashes the last audit run saw
@@ -741,6 +769,7 @@ def scan_once():
     if hashes != audited:  # before the slow model work, so findings show straight away
         run_audits()
         audited = hashes
+        save_state()  # stories must survive a restart even if the model is down
     with lock:
         known = dict(state["files"])
     for rel in set(known) - set(present):
@@ -781,7 +810,7 @@ def scan_once():
             log(f"  ranked in {time.time() - t:.1f}s")
         except Exception as e:
             log(f"reconcile error: {e}")
-        STATE.write_text(json.dumps(state, indent=1))
+        save_state()
     with lock:
         state["status"] = "watching"
 
@@ -802,7 +831,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path.startswith("/api/state"):
             with lock:
-                body = json.dumps({**state, "items": annotate(state["items"]), "today": TODAY.isoformat(),
+                body = json.dumps({**state, "items": annotate(state["items"]), "stories": story_views(), "today": TODAY.isoformat(),
                                    "model": ACTIVE_MODEL, "business": BUSINESS,
                                    "watched": str(WATCHED), "roots": state.get("roots", [])}).encode()
             ctype = "application/json"
