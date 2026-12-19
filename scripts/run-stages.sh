@@ -65,7 +65,7 @@ for f in stages/[0-9]*.md; do
     fi
     if [ -z "$resume" ]; then
       echo "   try $try: building with $BUILD_MODEL"
-      opencode run --model "$BUILD_MODEL" "$prompt" > ".stage-logs/$name-try$try.log" 2>&1 || true
+      opencode run ${OPENCODE_ATTACH:+--attach "$OPENCODE_ATTACH"} --model "$BUILD_MODEL" "$prompt" > ".stage-logs/$name-try$try.log" 2>&1 || true
     fi
 
     # 1. only the files the stage allows (committed by hand on this branch, or still uncommitted)
