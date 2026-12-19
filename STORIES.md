@@ -10,10 +10,14 @@ record about it and changes state as new records arrive. Stories answer three qu
 This replaces `DESIGN.md` section E (done and dismiss) and uses section D (links) for "may be related".
 
 ## 0. Built so far (demo, 19 Dec 2026)
-One story type: a caregiver's CPR certificate, from flagged to resolved. `stories.py` keeps it in `state["stories"]` in
-`state.json`. The rules for every story type are written and tested in `story_rules.py`: `match_score()`, `conflicts()`, `check_fixed()`.
-They are not connected to the engine or the page yet. The database, the other story types, owner actions and stored file versions are **not built**. A story does keep a
-copy of the rows it was flagged on, so its old proof survives a new export.
+Every audit finding becomes or joins a story in `state["stories"]` (`state.json`). `engine.run_audits()` reads the rows of every export and
+calls `stories.sync()`. Credential findings go to `cpr-<caregiver>` or `<credential>-<caregiver>`; any other finding joins the story that
+already holds its fact, or the best `match_score()` match (reasons kept on the fact as `matched`), or opens `<type>-<fact_id>`. When a scan
+no longer reports a fact, `check_fixed()` decides: fixed (with proof rows), lost (Awaiting Review) or unknown (nothing changes).
+`settle()` stores `conflicts()` on the story and passes them to `story_state()`, so records that disagree wait for review.
+The first scan's "Flagged by…" events are marked history. A story keeps a copy of the rows it was flagged on, so its old proof survives a
+new export. Letters and emails are only shown as related; they don't join stories yet. The database, owner actions and stored file
+versions are **not built**.
 
 ## 1. Rules that never bend
 - **No model in the story engine.** The model only copies facts and quotes out of messy text. Matching, conflicts, state and

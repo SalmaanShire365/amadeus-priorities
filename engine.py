@@ -757,7 +757,8 @@ def run_audits():
         sources = {k: str(p.relative_to(WATCHED)) if p else None for k, p in audits.find_sources(WATCHED).items()}
         found = [{"id": finding_id(f), **dataclasses.asdict(f)} for f in audits.run_all(WATCHED, TODAY)]
         found, error = json.loads(json.dumps(found, default=str)), None
-        rows = {"creds": audits.read_xlsx(WATCHED / sources["creds"]) if sources["creds"] else []}
+        rows = {k: (audits.read_xlsx if v.endswith(".xlsx") else audits.read_csv)(WATCHED / v) if v else []
+                for k, v in sources.items()}
         with lock:
             told = json.loads(json.dumps(state["stories"]))
         stories.sync(told, found, sources, json.loads(json.dumps(rows, default=str)), TODAY)

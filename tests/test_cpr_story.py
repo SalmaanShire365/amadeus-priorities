@@ -30,7 +30,7 @@ def office(monkeypatch, tmp_path):
 def scan():
     engine.run_audits()
     stories = engine.state["stories"]
-    assert list(stories) == ["cpr-C06"]
+    assert "cpr-C06" in stories
     return stories["cpr-C06"]
 
 
@@ -119,7 +119,8 @@ def test_state_letter_is_related_but_never_decides(office):
     letter = "letters/2026-12-08_state_survey_correction_order.pdf"
     text = engine.read_pdf(SAMPLE / "watched" / letter)
     engine.state["files"] = {letter: {"text": text, "items": []}}
-    view = engine.story_views()[0]
-    assert [r["file"] for r in view["related"]] == [letter]
-    assert view["related"][0]["match"] == "exact" and view["state"] == "Needs Attention"
+    views = engine.story_views()
+    cpr_view = next(v for v in views if v["id"] == "cpr-C06")
+    assert [r["file"] for r in cpr_view["related"]] == [letter]
+    assert cpr_view["related"][0]["match"] == "exact" and cpr_view["state"] == "Needs Attention"
     assert "related" not in engine.state["stories"]["cpr-C06"]
