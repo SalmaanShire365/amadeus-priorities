@@ -85,6 +85,51 @@ SPIKE_BUSINESS="Quill & Kettle, a small online tea shop" SPIKE_TODAY=2026-10-26 
   ```
 - `compare_readers.py` runs each test scan through Tesseract and the vision models and scores how many key facts each one got right.
 
+## Evaluate
+
+`e2e_eval.py` runs the full pipeline (scan → extract → reconcile → audit → stories → links) against the fictional Larkspur Home Care sample data and scores the results against `samples/larkspur-home-care/labels.json`.
+
+```bash
+python3 e2e_eval.py                            # one run, prints a scorecard
+python3 e2e_eval.py --runs 3                   # three runs, prints each + average
+python3 e2e_eval.py --json out.json            # write scores to out.json
+python3 e2e_eval.py --runs 3 --json out.json
+```
+
+### Scorecard
+
+| Metric | Description |
+|---|---|
+| **Findings matched** | Audit findings (type + keys) against labels (expected 12/12) |
+| **Extra findings** | Unplanned findings not in labels |
+| **Deadlines found** | Deadline titles + source files captured (expected ≥ 5) |
+| **Email categories** | needs_action / fyi / ignore classification (expected 8/8) |
+| **Cross links** | Findings linked to supporting emails/letters |
+| **Quotes located** | Model-quoted text found back in source files |
+
+### Exit codes
+
+- **0** — 12 findings matched and ≥ 5 deadlines found
+- **1** — below either threshold
+
+### Expected scores (baseline)
+
+On a model that reads correctly (Qwen 3.6 35B via Ollama or the SERN API):
+
+- Findings: **12/12** (all 12 planned audit issues detected)
+- Deadlines: **6/6**
+- Email categories: **8/8**
+- Cross links: **4/4**
+- Quotes: depends on model quality
+
+To use the SERN API instead of Ollama:
+
+```bash
+export AMADEUS_LLM_URL=http://100.94.144.23:8080/v1
+export AMADEUS_MODEL=qwen3.6-35b
+python3 e2e_eval.py
+```
+
 ## Tech stack
 
 | Layer | What |
