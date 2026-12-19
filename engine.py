@@ -13,6 +13,7 @@ import hashlib
 import json
 import re
 import pathlib
+import shutil
 import sys
 import threading
 import time
@@ -26,6 +27,41 @@ import stories  # the CPR story: flagged, then resolved with proof
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = pathlib.Path(__file__).parent
+
+
+def _demo_setup(argv, root=None):
+    """--demo larkspur: run on a fresh copy in runs/demo-larkspur, never touching watched/ or state.json.
+
+    root defaults to HERE / "runs"; tests pass a temp dir instead."""
+    if "--demo" not in argv:
+        return None
+    idx = argv.index("--demo")
+    name = argv[idx + 1] if idx + 1 < len(argv) else ""
+    if name != "larkspur":
+        print(f"unknown demo {name!r}; only 'larkspur' is available", file=sys.stderr)
+        sys.exit(2)
+    root = pathlib.Path(root) if root is not None else HERE / "runs"
+    demo = root / f"demo-{name}"
+    if demo.exists():
+        shutil.rmtree(demo)
+    shutil.copytree(HERE / "samples" / "larkspur-home-care" / "watched", demo / "watched")
+    env = {
+        "AMADEUS_WATCHED": str(demo / "watched"),
+        "AMADEUS_STATE": str(demo / "state.json"),
+        "SPIKE_TODAY": "2026-12-14",
+        "SPIKE_BUSINESS": "Larkspur Home Care, a home care agency",
+    }
+    for k, v in env.items():
+        old = os.environ.get(k)
+        if old is not None and old != v:
+            print(f"demo: ignoring {k}={old!r}, using {v!r}", file=sys.stderr)
+        os.environ[k] = v
+    if "--fresh" not in argv:
+        argv.append("--fresh")
+    return env
+
+
+_demo_setup(sys.argv)
 # Set both to run the demo on its own copy, without touching your real folder or state.
 WATCHED = pathlib.Path(os.environ.get("AMADEUS_WATCHED", HERE / "watched")).resolve()
 STATE = pathlib.Path(os.environ.get("AMADEUS_STATE", HERE / "state.json"))

@@ -4,5 +4,7 @@ state.json
 state.json.part
 engine.log
 __pycache__/
+runs/demo-*/
 watched/*
 !watched/.gitkeep
+.claude/worktrees/
