@@ -6,3 +6,4 @@ engine.log
 __pycache__/
 watched/*
 !watched/.gitkeep
+.claude/worktrees/
