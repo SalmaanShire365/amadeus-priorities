@@ -29,8 +29,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 HERE = pathlib.Path(__file__).parent
 
 
-def _demo_setup(argv):
-    """--demo larkspur: run on a fresh copy in runs/demo-larkspur, never touching watched/ or state.json."""
+def _demo_setup(argv, root=None):
+    """--demo larkspur: run on a fresh copy in runs/demo-larkspur, never touching watched/ or state.json.
+
+    root defaults to HERE / "runs"; tests pass a temp dir instead."""
     if "--demo" not in argv:
         return None
     idx = argv.index("--demo")
@@ -38,7 +40,8 @@ def _demo_setup(argv):
     if name != "larkspur":
         print(f"unknown demo {name!r}; only 'larkspur' is available", file=sys.stderr)
         sys.exit(2)
-    demo = HERE / "runs" / f"demo-{name}"
+    root = pathlib.Path(root) if root is not None else HERE / "runs"
+    demo = root / f"demo-{name}"
     if demo.exists():
         shutil.rmtree(demo)
     shutil.copytree(HERE / "samples" / "larkspur-home-care" / "watched", demo / "watched")
@@ -49,7 +52,10 @@ def _demo_setup(argv):
         "SPIKE_BUSINESS": "Larkspur Home Care, a home care agency",
     }
     for k, v in env.items():
-        os.environ.setdefault(k, v)
+        old = os.environ.get(k)
+        if old is not None and old != v:
+            print(f"demo: ignoring {k}={old!r}, using {v!r}", file=sys.stderr)
+        os.environ[k] = v
     if "--fresh" not in argv:
         argv.append("--fresh")
     return env
