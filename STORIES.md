@@ -16,8 +16,11 @@ already holds its fact, or the best `match_score()` match (reasons kept on the f
 no longer reports a fact, `check_fixed()` decides: fixed (with proof rows), lost (Awaiting Review) or unknown (nothing changes).
 `settle()` stores `conflicts()` on the story and passes them to `story_state()`, so records that disagree wait for review.
 The first scan's "Flagged by…" events are marked history. A story keeps a copy of the rows it was flagged on, so its old proof survives a
-new export. Letters and emails are only shown as related; they don't join stories yet. The database, owner actions and stored file
-versions are **not built**.
+new export. Letters and emails are only shown as related; they don't join stories yet. Owner actions (`confirm`, `resolve`, `dismiss`, `reopen`)
+are built: `act()` sets `story["owner"]` with the action, note, date and open fact ids (or None for reopen), adds an event, and calls `settle()`
+which now passes the owner action to `story_state()` so resolve/dismiss show the note in `why`. `sync()` detects a new fact joining a
+resolved/dismissed story, clears the owner, and adds a "New record after you … it" event. `engine.apply_action()` validates the request and
+applies the action under the lock, with `/api/action` routing in `do_POST`. The database and stored file versions are **not built**.
 
 ## 1. Rules that never bend
 - **No model in the story engine.** The model only copies facts and quotes out of messy text. Matching, conflicts, state and

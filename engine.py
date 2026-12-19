@@ -779,6 +779,29 @@ def story_views():
             for s in state["stories"].values()]
 
 
+def apply_action(req):
+    """Handle an owner action request. Returns (status, body)."""
+    if not isinstance(req, dict):
+        return 400, {"error": "request must be a JSON object"}
+    sid = req.get("id")
+    action = req.get("action")
+    note = req.get("note")
+    if not isinstance(sid, str) or not isinstance(action, str):
+        return 400, {"error": "id and action must be strings"}
+    if note is not None and not isinstance(note, str):
+        return 400, {"error": "note must be a string or null"}
+    with lock:
+        story = state["stories"].get(sid)
+    if not story:
+        return 400, {"error": f"story {sid} not found"}
+    today = TODAY
+    error = stories.act(story, action, note, today)
+    if error:
+        return 400, {"error": error}
+    save_state()
+    return 200, {"id": sid, "state": story["state"], "why": story["why"]}
+
+
 def save_state():
     """Write beside the old file, then swap, so a crash can't leave half a file."""
     with lock:
@@ -894,6 +917,13 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         url = urllib.parse.urlsplit(self.path)
         data = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        if url.path == "/api/action":
+            try:
+                req = json.loads(data)
+            except (json.JSONDecodeError, ValueError):
+                return self.reply(400, {"error": "not JSON"})
+            status, body = apply_action(req)
+            return self.reply(status, body)
         if url.path == "/api/upload":
             # name may carry a folder path from a folder pick; keep it, but confine it to watched/added/
             name = urllib.parse.parse_qs(url.query).get("name", [""])[0]

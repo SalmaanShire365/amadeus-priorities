@@ -75,20 +75,47 @@ def settle(story, today):
     """Work out the story's state from its facts and conflicts, and say why."""
     day = today.isoformat()
     story["conflicts"] = conflicts(story["facts"])
-    now = story_state(story["facts"], story["conflicts"], today, owner=None, resolved_on=story["resolved_on"])
+    owner_action = None
+    why = ""
+    if story.get("owner"):
+        owner_action = story["owner"]["action"]
+        if owner_action == "resolve":
+            why = f"You resolved this: {story['owner']['note']}"
+        elif owner_action == "dismiss":
+            why = f"You dismissed this: {story['owner']['note']}"
+    now = story_state(story["facts"], story["conflicts"], today, owner=owner_action, resolved_on=story["resolved_on"])
     exact = next((f["note"] for f in reversed(story["facts"]) if f["note"]), "")
     if now["state"] == "Awaiting Review" and story["conflicts"]:
         why = story["conflicts"][0]["why"]
     elif exact and now["state"] in ("Resolved", "Archived", "Awaiting Review"):
         why = exact
     else:
-        why = story["finding"]["detail"]
+        if not owner_action:
+            why = story["finding"]["detail"]
     if now["state"] != story["state"]:
         if story["state"] != "New":
             _event(story, day, f"{story['state']} → {now['state']}", why)
         story["updated"] = day
         story["resolved_on"] = (story["resolved_on"] or day) if now["state"] in ("Resolved", "Archived") else None
     story.update(state=now["state"], why=why)
+
+
+def act(story, action, note, today):
+    """Apply an owner action on a story. Returns an error string or None."""
+    if action not in ("confirm", "resolve", "dismiss", "reopen"):
+        return f"Unknown action: {action}"
+    if action in ("resolve", "dismiss") and not (note and note.strip()):
+        return f"{action} requires a note"
+    day = today.isoformat()
+    if action == "reopen":
+        story["owner"] = None
+    else:
+        open_fact_ids = sorted(f["fact_id"] for f in story["facts"] if f.get("status") == "open")
+        story["owner"] = {"action": action, "note": note, "at": day, "facts": open_fact_ids}
+    what = {"confirm": "confirmed", "resolve": "resolved", "dismiss": "dismissed", "reopen": "reopened"}[action]
+    _event(story, day, f"You {what} this", note or "")
+    settle(story, today)
+    return None
 
 
 def sync(stories, findings, sources, rows, today):
@@ -106,6 +133,11 @@ def sync(stories, findings, sources, rows, today):
         check = CHECK_NAMES[finding["type"]]
         old = next((f for f in story["facts"] if f["fact_id"] == fact["fact_id"]), None)
         if old is None:
+            owner_action = story.get("owner", {}).get("action") if story.get("owner") else None
+            if owner_action in ("resolve", "dismiss"):
+                what = "resolved" if owner_action == "resolve" else "dismissed"
+                _event(story, day, f"New record after you {what} it", "Clearview put it back for you to look at.")
+                story["owner"] = None
             story["facts"].append({**fact, "status": "open", "proof": None, "note": "", "matched": matched})
             _event(story, day, f"Flagged by {check}", fact["detail"], fact["files"][0], first)
         else:
