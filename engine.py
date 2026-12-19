@@ -22,6 +22,7 @@ import urllib.request
 
 import audits  # exact checks on structured exports, no model
 import dates  # date words -> due date, worked out in code
+import digest  # printable daily digest page
 import links  # which letters and emails mention a finding
 import stories  # the CPR story: flagged, then resolved with proof
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -900,6 +901,10 @@ class Handler(BaseHTTPRequestHandler):
                 pathlib.Path(key).suffix.lower(), "application/octet-stream")
         elif self.path in ("/", "/index.html"):
             body, ctype = (HERE / "index.html").read_bytes(), "text/html; charset=utf-8"
+        elif self.path == "/digest":
+            with lock:
+                body = digest.render(state, TODAY).encode()
+            ctype = "text/html; charset=utf-8"
         else:
             self.send_error(404)
             return

@@ -1402,7 +1402,7 @@ const PAGES = {
     const late = open.filter(i => i.days !== null && i.days < 0).length, week = open.filter(i => i.days !== null && i.days >= 0 && i.days <= 7).length;
     const unread = files.filter(x => x.hash === null).length, src = S.audit_sources || {};
     return heading("From source files to a clear next step.", "What the checks found in your exports, and what your letters, emails and notes ask for.",
-      `<button class="btn" data-nav="findings">Review findings</button>`) + auditNotice() + metrics([
+      `<button class="btn" data-nav="findings">Review findings</button><a class="btn secondary" href="/digest" target="_blank">Open daily digest</a>`) + auditNotice() + metrics([
       ["Money at risk", S.audit_error ? "—" : money(f.reduce((n, x) => n + (x.money_at_risk || 0), 0)), "Added across findings; some may overlap", true],
       ["Audit findings", S.audit_error ? "—" : f.length, `${f.filter(x => x.severity === "high").length} high priority`, true],
       ["Due in the next 7 days", week, late ? `${late} more past due` : "From letters, emails and notes"],
