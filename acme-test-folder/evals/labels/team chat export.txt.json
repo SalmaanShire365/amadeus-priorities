@@ -1,0 +1,17 @@
+{
+ "today": "2026-12-02",
+ "items": [
+  {
+   "title": "Quote Hansen basement",
+   "kind": "task",
+   "due": "2026-12-03",
+   "status": "open"
+  },
+  {
+   "title": "Renew liability insurance",
+   "kind": "deadline",
+   "due": "2026-12-31",
+   "status": "open"
+  }
+ ]
+}

@@ -1,0 +1,4 @@
+payer,payer_name,service_code,rate_per_unit,unit
+MA-PCA,Medical Assistance - PCA,T1019,6.12,15 min
+EW,Elderly Waiver,S5130,5.85,15 min
+PRIVATE,Private Pay,T1019,8.00,15 min

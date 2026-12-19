@@ -1,0 +1,11 @@
+{
+ "today": "2026-12-02",
+ "items": [
+  {
+   "title": "Send Kevin Lee a kitchen sink quote",
+   "kind": "customer_waiting",
+   "due": "2026-12-04",
+   "status": "open"
+  }
+ ]
+}

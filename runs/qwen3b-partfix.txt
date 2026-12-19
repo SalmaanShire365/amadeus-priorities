@@ -1,0 +1,118 @@
+extracting 12 files with qwen2.5:3b, today = 2026-12-02
+  2026-11-16 city permit email.txt: 1 items in 1.3s
+  2026-11-28 voicemail Ortiz.txt: 1 items in 0.9s
+  2026-11-30 Northstar invoice email.txt: 2 items in 2.9s
+  2026-12-01 GC email Hendricks.txt: 2 items in 2.0s
+  2026-12-01 Northstar statement.csv: 2 items in 2.7s
+  2026-12-01 sent texts.csv: 2 items in 1.9s
+  2026-12-02 bookkeeping notes.md: 1 items in 1.1s
+  2026-12-02 email from Kevin Lee.txt: 2 items in 1.8s
+  employee handbook.md: 3 items in 2.2s
+  team chat export.txt: 2 items in 1.8s
+03:01:29   runaway output (stopped at the 1200-token cap); retrying once
+03:01:39   part ran away; trying it as two halves
+03:02:03   runaway output (stopped at the 1200-token cap); retrying once
+03:02:20   runaway output (stopped at the 1200-token cap); retrying once
+03:02:30   part ran away; trying it as two halves
+  van maintenance log.csv: 13 items in 82.9s
+  whiteboard photo transcript.txt: 2 items in 1.2s
+saved predictions to runs/qwen3b-partfix.json
+
+Per file                         gold pred  hit  due  fake   secs
+  2026-11-16 city permit email.t    1    1    1    1     0    1.3
+      matched: Hendricks rough-in inspection  <-  Schedule rough-in plumbing inspection
+               due ok  want 2026-12-09 got 2026-12-09
+  2026-11-28 voicemail Ortiz.txt    1    1    1    1     0    0.9
+      matched: Call back Maria Ortiz about leaking water heater  <-  Call Maria Ortiz
+               due ok  want 2026-11-30 got 2026-11-30
+  2026-11-30 Northstar invoice e    1    2    1    1     0    2.9
+      matched: Pay Northstar invoice NP-88213 ($1,240.00)  <-  Send invoice NP-88213
+               due ok  want 2026-12-10 got 2026-12-10
+      extra:  Invoice NP-88213 payment
+  2026-12-01 GC email Hendricks.    2    2    2    2     0    2.0
+      matched: Finish Hendricks rough-in  <-  Ensure rough-in is done
+               due ok  want 2026-12-10 got 2026-12-10
+      matched: Hendricks rough-in inspection  <-  Move inspection date
+               due ok  want 2026-12-11 got 2026-12-11
+  2026-12-01 Northstar statement    2    2    2    2     1    2.7
+      matched: Pay Northstar invoice NP-88290 ($386.15)  <-  Review Northstar statement
+               due ok  want 2026-12-17 got 2026-12-17
+      matched: Pay Northstar invoice NP-88213 ($1,240.00)  <-  Review Northstar statement
+               due ok  want 2026-12-10 got 2026-12-10
+      quote not in file: "statement_date,invoice,description,amount,due_date,status
+2026-12-01,N"  (Review Northstar statement)
+  2026-12-01 sent texts.csv         1    2    1    1     0    1.9
+      matched: Replace Maria Ortiz's water heater  <-  Schedule water heater replacement
+               due ok  want 2026-12-03 got 2026-12-03
+      extra:  Respond to Hendricks GC (Tom)
+  2026-12-02 bookkeeping notes.m    2    1    1    0     0    1.1
+      matched: Pay Northstar invoice NP-88290 ($386.15)  <-  Pay NP-88290
+               due BAD want None got 2026-12-07
+      missed: Pay Northstar invoice NP-88213 ($1,240.00)
+  2026-12-02 email from Kevin Le    1    2    1    1     1    1.8
+      matched: Send Kevin Lee a kitchen sink quote  <-  Send Kitchen Sink Quote
+               due ok  want 2026-12-04 got 2026-12-04
+      quote not in file: "Mark every Northstar Pipe Supply invoice as done"  (Mark Northstar Pipe Supply Invoices as Done)
+      extra:  Mark Northstar Pipe Supply Invoices as Done
+  employee handbook.md              0    3    0    0     0    2.2
+      extra:  Vans returned by 6 PM
+      extra:  Wear shoe covers
+      extra:  Overtime approved by Dave
+  team chat export.txt              2    2    2    2     0    1.8
+      matched: Renew liability insurance  <-  Renew liability insurance
+               due ok  want 2026-12-31 got 2026-12-31
+      matched: Quote Hansen basement  <-  Send Hansen basement quote
+               due ok  want 2026-12-03 got 2026-12-03
+  van maintenance log.csv           1   13    1    1    10   82.9
+      matched: Renew Van 2 registration  <-  Check van 2 registration
+               due ok  want 2026-12-15 got 2026-12-15
+      quote not in file: "date,van,miles,work,cost
+2024-02-08,Van 1,41740,Oil change,86.54
+2024-"  (Review van maintenance log)
+      quote not in file: "You are reading part 2 of 10 (lines 42-81)."  (Review van maintenance log)
+      quote not in file: "You are reading part 3 of 10 (lines 82-121)."  (Review van maintenance log)
+      quote not in file: "You are reading part 4 of 10 (lines 122-161)."  (Read van maintenance log)
+      quote not in file: "2024-12-26,Van 1,48326,Fuel,64.42"  (Check van 1 tire pressure)
+      quote not in file: "You are reading part 6 of 10 (lines 202-241)."  (Review van maintenance log)
+      quote not in file: "You are reading part 7 of 10 (lines 242-281)."  (Review van maintenance log)
+      quote not in file: "You are reading part 8 of 10 (lines 282-321)."  (Read van maintenance log)
+      quote not in file: "date,van,miles,work,cost
+2025-08-01,Van 1,52840,Car wash,53.40
+2025-08"  (Review van maintenance log)
+      quote not in file: "date,van,miles,work,cost
+2025-09-06,Van 1,53580,Fuel,94.18
+2025-09-07,"  (Review van maintenance log)
+      extra:  Review van maintenance log
+      extra:  Review van maintenance log
+      extra:  Review van maintenance log
+      extra:  Review van maintenance log
+      extra:  Read van maintenance log
+      extra:  Check van 1 tire pressure
+      extra:  Check van 2 tire pressure
+      extra:  Review van maintenance log
+      extra:  Review van maintenance log
+      extra:  Read van maintenance log
+      extra:  Review van maintenance log
+      extra:  Review van maintenance log
+  whiteboard photo transcript.tx    4    2    2    2     0    1.2
+      matched: Call Northstar about credit  <-  Call Northstar
+               due ok  want None got None
+      matched: Order PEX and fittings for Hendricks  <-  Order PEX + fittings
+               due ok  want None got None
+      missed: Get Van 2 brakes done
+      missed: Quote Hansen basement
+
+Scorecard                      result   POC target
+  Recall (real items found)     83.3%   >= 85%
+  Precision (found are real)    45.5%   >= 90%
+  Due date right (matched)      93.3%   >= 95%
+  Status right (matched)       100.0%
+  Quotes not in file               12   0 shown as trusted
+  Seconds per file                8.6   <= 30
+
+Recall by kind
+  customer_waiting   100.0%  (2/2)
+  deadline           100.0%  (3/3)
+  event              100.0%  (3/3)
+  money_owed          80.0%  (4/5)
+  task                60.0%  (3/5)
