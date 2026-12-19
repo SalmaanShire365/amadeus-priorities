@@ -1330,7 +1330,7 @@ td p{margin:7px 0 0;max-width:420px}
 "use strict";
 const $ = id => document.getElementById(id);
 const E = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
-const TABS = [["overview", "Overview", "▦"], ["stories", "Stories", "◎"], ["attention", "Needs attention", "◉"], ["findings", "Audit findings", "◈"],
+const TABS = [["stories", "Stories", "◎"], ["today", "Today", "◉"], ["attention", "Needs attention", "◉"], ["email_digest", "Email digest", "✉"], ["findings", "Audit findings", "◈"],
   ["inbox", "Document inbox", "▣"], ["inputs", "What to provide", "◇"], ["activity", "Activity & exports", "↗"]];
 const AREAS = {
   "Hours vs billing": ["billed_more_than_worked", "billed_without_visit", "visit_not_billed", "authorization_exceeded", "rate_mismatch", "overlapping_shifts", "overtime"],
@@ -1356,7 +1356,8 @@ const KIND = {deadline: "Deadline", task: "Task", customer_waiting: "Waiting for
 const RANK = {urgent: 0, high: 1, normal: 2, low: 3};
 const SHOW = [["open", "All open"], ["now", "Needs you now"], ["week", "Next 7 days"], ["later", "Later or undated"], ["waiting", "Waiting for a reply"], ["issues", "Check by hand"], ["done", "Done"]];
 
-let S = null, online = false, view = "overview", show = "open", search = "", area = "all", severity = "all";
+let S = null, online = false, view = "stories", show = "open", search = "", area = "all", severity = "all";
+let emailFilter = "all";
 let opened = null, openedHTML = "", returnTo = null, uploadNote = "";
 const shown = {};
 
@@ -1377,7 +1378,11 @@ const items = () => S.items.map((it, i) => ({...it, i}));
 const findings = () => S.findings || [];
 const stories = () => S.stories || [];
 const NEEDS_YOU = ["Needs Attention", "Awaiting Review", "Confirmed"];
-const storyPill = s => pill({"Needs Attention": "Needs attention", "Awaiting Review": "Needs your review"}[s.state] || s.state, {"Needs Attention": "bad", "Awaiting Review": "warn", Resolved: "good"}[s.state]);
+const storyPill = s => {
+     const label = {"Needs Attention": "Needs attention", "Awaiting Review": "Needs your review", Archived: s.owner ? "Dismissed" : "Archived"}[s.state] || s.state;
+     const cls = {"Needs Attention": "bad", "Awaiting Review": "warn", Confirmed: "bad", Resolved: "good"}[s.state] || (s.state === "Archived" ? "warn" : "");
+     return pill(label, cls);
+   };
 const daysAgo = iso => Math.round((new Date(S.today + "T12:00:00") - new Date(iso + "T12:00:00")) / 864e5);
 const changes = s => s.events.filter(e => !e.history && daysAgo(e.on) <= 7);
 const order = (a, b) => (RANK[a.priority] ?? 9) - (RANK[b.priority] ?? 9) || (a.days ?? 999) - (b.days ?? 999);
@@ -1398,7 +1403,7 @@ const PAGES = {
     const late = open.filter(i => i.days !== null && i.days < 0).length, week = open.filter(i => i.days !== null && i.days >= 0 && i.days <= 7).length;
     const unread = files.filter(x => x.hash === null).length, src = S.audit_sources || {};
     return heading("From source files to a clear next step.", "What the checks found in your exports, and what your letters, emails and notes ask for.",
-      `<button class="btn" data-nav="findings">Review findings</button>`) + auditNotice() + metrics([
+      `<button class="btn" data-nav="findings">Review findings</button><a class="btn secondary" href="/digest" target="_blank">Open daily digest</a>`) + auditNotice() + metrics([
       ["Money at risk", S.audit_error ? "—" : money(f.reduce((n, x) => n + (x.money_at_risk || 0), 0)), "Added across findings; some may overlap", true],
       ["Audit findings", S.audit_error ? "—" : f.length, `${f.filter(x => x.severity === "high").length} high priority`, true],
       ["Due in the next 7 days", week, late ? `${late} more past due` : "From letters, emails and notes"],
@@ -1411,14 +1416,23 @@ const PAGES = {
       <section class="card"><h2>Next two weeks</h2><p class="small">Each dot is one dated item. Select it to see the source.</p>${timeline(its)}</section>`;
   },
   stories() {
-    const all = stories(), need = all.filter(s => NEEDS_YOU.includes(s.state)), changed = all.filter(s => changes(s).length), calm = all.filter(s => s.state === "Resolved" && daysAgo(s.resolved_on) <= 7);
-    const row = (s, text) => `<div class="findrow"><div><b>${E(s.title)}</b><p>${E(text)}</p>${storyPill(s)}</div><button class="textbtn link" data-story="${E(s.id)}">Open story</button></div>`;
-    const block = (title, note, list, text, empty) => `<section class="card"><h2>${title}</h2><p class="small">${note}</p>${list.map(s => row(s, text(s))).join("") || `<div class="empty">${empty}</div>`}</section>`;
-    return heading("One situation, from start to finish.", "A story keeps the proof together: what was found, what changed, and why it is settled.") + auditNotice() +
-      block("What needs my attention?", "Open problems, and changes that need a person to look.", need, s => s.why, S.audit_error ? "The checks could not finish." : "No CPR story needs you right now.") +
-      block("What changed?", "In the last 7 days.", changed, s => { const e = changes(s).at(-1); return `${day(e.on)}: ${e.what}`; }, "No changes in the last 7 days.") +
-      block("What can I stop worrying about?", "Settled in the last 7 days, with the record that proves it.", calm, s => s.why, "Nothing has been settled in the last 7 days.") +
-      `<p class="sectionnote">Stories cover expired and expiring CPR certificates for now. Every other problem is under <button class="linktext" data-nav="findings">Audit findings</button>.</p>`;
+    const all = stories(), need = all.filter(s => NEEDS_YOU.includes(s.state)), changed = all.filter(s => changes(s).length), calm = all.filter(s => s.state === "Resolved" && daysAgo(s.resolved_on) <= 7), monitoring = all.filter(s => s.conflicts && s.conflicts.length);
+    const row = (s, text) => `<div class="findrow"><div><div><b>${E(s.title)}</b><p>${E(text)}</p>${storyPill(s)}</div><button class="textbtn link" data-story="${E(s.id)}">Open story</button></div>`;
+    const block = (title, note, list, textFn, empty) => `<section class="card"><h2>${title}</h2><p class="small">${note}</p>${list.map(s => row(s, textFn(s))).join("") || `<div class="empty">${empty}</div>`}</section>`;
+    return heading("What needs you today?", "Every open story, recent change, and what you can stop worrying about.") + auditNotice() +
+      metrics([
+        ["Needs you", need.length, need.length ? "Open or needs your review" : "All clear"],
+        ["Money at risk", money(all.reduce((n, s) => n + (s.money_at_risk || 0), 0)), "Added across all stories"],
+        ["Changed in 7 days", changed.length, "Recent events across stories"],
+        ["Settled in 7 days", calm.length, "With proof on record"],
+      ]) + `<div class="twocol">` +
+        block("What needs my attention?", "Problems that are open, or changes that need a person to look.", need, s => s.why, S.audit_error ? "The checks could not finish." : "No stories need you right now.") +
+        block("What changed?", "Recent events across all stories.", changed, s => { const e = changes(s).at(-1); return `${day(e.on)}: ${e.what}`; }, "No changes in the last 7 days.") +
+      `</div>` +
+      `<div class="twocol">` +
+        block("What can I stop worrying about?", "Settled in the last 7 days, with the record that proves it.", calm, s => s.why, "Nothing has been settled in the last 7 days.") +
+        block("Keeping an eye on", "Stories with active monitoring or conflicts.", monitoring, s => s.conflicts.map(c => E(c.why)).join("; "), "No active monitoring.") +
+      `</div>`;
   },
   attention() {
     const its = items(), open = its.filter(i => i.status !== "done"), count = b => its.filter(i => bucket(i) === b).length;
@@ -1467,6 +1481,20 @@ const PAGES = {
       `<section class="card"><h2>Download your work</h2><div class="actions"><button class="btn" data-export="csv" ${none}>Findings CSV</button><button class="btn secondary" data-export="json" ${none}>Findings JSON</button></div><p class="sectionnote">Exports can contain client and caregiver names. Keep them somewhere appropriate.</p></section>
       <section class="card"><h2>Activity</h2><p class="small">${S.reconciled_at ? `Documents last ranked at ${E(S.reconciled_at)}.` : "Documents have not been ranked yet."}</p><div class="plaintext logbox">${E([...S.log].reverse().join("\n")) || "Nothing yet."}</div></section>`;
   },
+  email_digest() {
+    const emails = Object.entries(S.files).filter(([k, f]) => k.endsWith(".eml") && f.email && !f.email.error);
+    const catLabel = {all: "All emails", needs_action: "Needs action", fyi: "FYI", ignore: "Ignore"};
+    const list = emailFilter === "all" ? emails : emails.filter(([k, f]) => f.email.category === emailFilter);
+    const count = b => emailFilter === "all" ? b.length : b.filter(([, f]) => f.email.category === emailFilter).length;
+    return heading("Emails found in your documents.", "Each email is classified as needs action, FYI or ignore. Open one to read the model's summary and quote.") +
+      `<div class="tabstrip">${["all", "needs_action", "fyi", "ignore"].map(k => `<button class="${emailFilter === k ? "active" : ""}" data-email-filter="${k}" aria-pressed="${emailFilter === k}">${catLabel[k]}</button>`).join("")}</div>` +
+      table("Emails", `${list.length} shown`, ["Email", "What it says", "Due", ""], list.map(([rel, f]) => {
+        const e = f.email;
+        const subj = f.subject || base(rel);
+        return `<tr><td><b>${E(subj)}</b><p class="muted">${E(e.ask || "")}</p></td><td>${E(e.summary)}</td><td>${e.due ? day(e.due) : "—"}</td><td><button class="textbtn" data-item="${E(rel)}">Inspect →</button></td></tr>`;
+      }), emails.length ? "No emails yet." : "Nothing here.") +
+      `<p class="sectionnote">A local model classifies each email and extracts its key points. Verify important items by inspecting the quote.</p>`;
+  },
 };
 
 function matching() {
@@ -1509,14 +1537,18 @@ function storyDrawer(id) {
   if (!s) return null;
   const card = (title, file, row) => `<section class="card" style="margin:14px 0;padding:17px"><h3>${E(title)}</h3><span class="mono muted">${E(file)}</span>${grid(Object.entries(row).map(([k, v]) => [k.replace(/_/g, " "), E(v === "" || v === null ? "—" : v), k === "cpr_expires"]))}</section>`;
   const proof = s.facts.filter(f => f.proof && f.status !== "open"), worked = s.events.filter(e => e.history && e.what.startsWith("Worked")).length;
-  return `<div class="eyebrow">Story</div><h2 id="drawer-title">${E(s.title)}</h2>${storyPill(s)}
+  const conflictNotice = s.conflicts && s.conflicts.length ? `<div class="notice"><b>Conflict detected.</b> ${E(s.conflicts.map(c => c.why).join("; "))} Review before acting.</div>` : "";
+  const ownerSection = s.owner ? `<h3 style="margin-top:22px">You ${s.owner.action === "resolve" ? "resolved" : s.owner.action === "dismiss" ? "dismissed" : s.owner.action} this story</h3><p class="small">${E(s.owner.note)}</p>` : "";
+  const confirmationNote = s.state !== "Resolved" && !s.owner ? `<h3 style="margin-top:22px">What do you want to do?</h3><textarea id="owner-note" rows="3" placeholder="Add a note about your decision..." style="width:100%;resize:vertical;margin-bottom:10px"></textarea><div><button class="btn" data-sid="${E(s.id)}" data-act="resolve">Resolve</button> <button class="btn" data-sid="${E(s.id)}" data-act="dismiss">Dismiss</button></div>` : "";
+  return `<div class="eyebrow">Story</div><h2 id="drawer-title">${E(s.title)}</h2>${storyPill(s)}${conflictNotice}
     <h3 style="margin-top:22px">Why is this on my screen?</h3><div class="explain">${E(s.why)}</div>
     ${s.state === "Resolved" && worked ? `<div class="notice">The certificate is current again. The ${plural(worked, "visit")} worked while it was expired ${worked === 1 ? "stays" : "stay"} on record below.</div>` : ""}
-    <h3>Timeline</h3>${s.events.map(e => `<div class="findrow"><span class="num small" style="flex:0 0 82px">${E(day(e.on))}</span><div><b>${E(e.what)}</b><p>${E(e.why)}</p>${e.file ? `<span class="mono muted">${E(e.file)}</span>` : ""}</div></div>`).join("")}
-    ${proof.length ? `<h3 style="margin-top:22px">What the record says now</h3>${proof.map(f => card(s.person, f.proof.file, f.proof.row)).join("")}` : ""}
+    ${ownerSection}${confirmationNote}
+    ${proof.length ? `<h3 style="margin-top:22px">Proof</h3>${proof.map(f => card(s.person, f.proof.file, f.proof.row)).join("")}` : ""}
+    <h3 style="margin-top:22px">Timeline</h3>${s.events.map(e => `<div class="findrow"><span class="num small" style="flex:0 0 82px">${E(day(e.on))}</span><div><b>${E(e.what)}</b><p>${E(e.why)}</p>${e.file ? `<span class="mono muted">${E(e.file)}</span>` : ""}</div></div>`).join("")}
     <h3 style="margin-top:22px">What was flagged</h3>${s.facts.map(f => f.rows.map(r => card(r.key, r.file, r.row)).join("")).join("")}
     ${s.related.length ? `<h3 style="margin-top:22px">May be related</h3><p class="small">These mention the same subject. They do not change this story, and may have their own deadline.</p>${s.related.map(r => `<section class="card" style="margin:14px 0;padding:17px"><h3>${E(base(r.file))}</h3><p class="small">${E(r.why)}</p><div class="excerpt">${r.context.map(([n, line]) => `<div class="${r.start && n >= r.start && n <= r.end ? "hit" : ""}"><span class="ln">${n}</span><span>${E(line) || " "}</span></div>`).join("")}</div><a class="small" href="/api/file?key=${encodeURIComponent(r.file)}" download="${E(base(r.file))}">Download original ↓</a></section>`).join("")}` : ""}
-    <div class="notice">Clearview reads the date in your credentials export. Check the certificate itself before you rely on it.</div>`;
+    <div class="notice">How records were matched: ${E(s.title.toLowerCase().replace(/ /g, "_"))}. Check the original record before changing a claim, schedule or payment.</div>`;
 }
 function itemDrawer(i) {
   const it = items()[i];
@@ -1531,6 +1563,20 @@ function itemDrawer(i) {
         <p class="sectionnote">Model quoted: “${E(s.evidence)}”</p><a class="small" href="/api/file?key=${encodeURIComponent(s.file)}" download="${E(base(s.file))}">Download original ↓</a></section>`;
     }).join("");
 }
+function emailDrawer(rel) {
+  const f = S.files[rel];
+  if (!f || !f.email) return null;
+  const e = f.email;
+  const catTone = {needs_action: "bad", fyi: "info", ignore: "muted"}[e.category] || "";
+  const lines = (f.text || "").split("\n");
+  return `<div class="eyebrow">${e.category === "needs_action" ? "Needs action" : e.category === "fyi" ? "FYI" : "Ignore"}</div><h2 id="drawer-title">${E(f.subject || base(rel))}</h2>${e.ask ? `<div class="explain">Request: ${E(e.ask)}</div>` : ""}` +
+    `<p>${E(e.summary)}</p>` + grid([["Category", pill(e.category.replace(/_/g, " "), catTone)], ["Due", e.due ? day(e.due) : "—"]]) +
+    (e.quote ? `<h3>Model quote</h3><div class="excerpt">${lines.map((line, n) => {
+      const hit = e.quote && line.toLowerCase().includes(e.quote.toLowerCase());
+      return `<div class="${hit ? "hit" : ""}"><span class="ln">${n + 1}</span><span>${E(line) || " "}</span></div>`;
+    }).join("")}</div><p class="sectionnote">Model quoted: "${E(e.quote)}"</p>` : "") +
+    `<p class="sectionnote">If the quote is not highlighted, the model may have misread the file.</p><a class="small" href="/api/file?key=${encodeURIComponent(rel)}" download="${E(base(rel))}">Download original ↓</a>`;
+}
 
 function put(id, html) {  // only touch the page when something changed, and keep focus and scroll
   if (shown[id] === html) return;
@@ -1543,12 +1589,23 @@ function put(id, html) {  // only touch the page when something changed, and kee
 }
 function drawDrawer() {
   if (!opened) return;
-  const html = {finding: findingDrawer, story: storyDrawer, item: itemDrawer}[opened.kind](opened.id);
+  const html = {finding: findingDrawer, story: storyDrawer, item: itemDrawer, email: emailDrawer}[opened.kind](opened.id);
   if (html === null) return closeDrawer();
   if (html === openedHTML) return;
   const old = document.querySelector(".drawer"), top = old?.scrollTop || 0;
   openedHTML = html;
-  if (old) { $("drawer-body").innerHTML = html; old.scrollTop = top; return; }
+  if (old) {
+    const noteEl = $("owner-note");
+    let noteVal, noteFocus, noteStart, noteEnd;
+    if (noteEl) { noteVal = noteEl.value; noteFocus = document.activeElement === noteEl; noteStart = noteEl.selectionStart; noteEnd = noteEl.selectionEnd; }
+    $("drawer-body").innerHTML = html;
+    old.scrollTop = top;
+    if (noteEl !== null) {
+      const newNote = $("owner-note");
+      if (newNote) { newNote.value = noteVal; newNote.focus({preventScroll: true}); if (noteStart !== undefined) newNote.setSelectionRange(noteStart, noteEnd); }
+    }
+    return;
+  }
   $("overlay").innerHTML = `<div class="modalback" data-close></div><section class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title"><button class="close" data-close aria-label="Close">×</button><div id="drawer-body">${html}</div></section>`;
   document.body.style.overflow = "hidden";
   document.querySelector(".drawer .close").focus();
@@ -1558,6 +1615,13 @@ function closeDrawer() {
   if (!opened) return;
   opened = null; openedHTML = ""; $("overlay").innerHTML = ""; document.body.style.overflow = "";
   if (returnTo) document.querySelector(`[data-${returnTo.attr}="${CSS.escape(returnTo.id)}"]`)?.focus();
+}
+async function ownerAction(id, action) {
+  const note = document.querySelector(".drawer #owner-note");
+  try {
+    const r = await fetch("/api/action", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id, action, note: note ? note.value : ""})});
+    if (r.ok) { await tick(); } else { const j = await r.json(); notice(j.error || "Action failed"); }
+  } catch { notice("The engine is not running."); }
 }
 function render() {
   const st = $("status");
@@ -1611,15 +1675,17 @@ async function setFolder(path, remove) {
 }
 
 document.addEventListener("click", e => {
-  const t = e.target.closest("[data-nav],[data-finding],[data-story],[data-item],[data-show],[data-pick],[data-export],[data-unwatch],[data-close]");
+  const t = e.target.closest("[data-nav],[data-finding],[data-story],[data-item],[data-email-filter],[data-show],[data-pick],[data-export],[data-unwatch],[data-close],[data-act]");
   if (!t) return;
   const d = t.dataset;
   if (d.close !== undefined) closeDrawer();
   else if (d.nav) go(d.nav);
   else if (d.finding) openDrawer("finding", d.finding, t);
   else if (d.story) openDrawer("story", d.story, t);
-  else if (d.item) openDrawer("item", +d.item, t);
+  else if (d.item) openDrawer(isNaN(+d.item) ? "email" : "item", isNaN(+d.item) ? d.item : +d.item, t);
+  else if (d.emailFilter !== undefined) { emailFilter = d.emailFilter; render(); }
   else if (d.show) { show = d.show; render(); }
+  else if (d.act) ownerAction(d.sid, d.act);
   else if (d.pick) $("pick-" + d.pick).click();
   else if (d.export) exportFindings(d.export);
   else if (d.unwatch) setFolder(d.unwatch, true);
