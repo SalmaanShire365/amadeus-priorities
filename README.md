@@ -20,7 +20,7 @@ Everything runs on your own machine or a local server. No API keys, no cloud, an
 
 - **Today page:** KPI tiles for urgent or overdue items, due this week, customers waiting with no reply. A timeline shows deadlines from a week back to two weeks ahead.
 - **Operational stories:** every audit finding becomes or joins a story. Stories are grouped into "Needs your attention", "What changed", "What can I stop worrying about" and "Keeping an eye on".
-- **Owner actions:** confirm, resolve, dismiss and reopen stories and items. Handled items move to a collapsed "Handled" section with your note on record. Dismissed items require a note.
+- **Owner actions:** confirm, resolve, dismiss and reopen stories and items. Handled items leave the counts and move to the "Handled" filter on the Today page, with your note on record. Dismissed items require a note.
 - **Every item is traceable:** the source file, the quoted lines highlighted in context, and for scans the original image next to its transcript.
 - **Discrepancy flags** so the owner knows when not to trust it: the quoted words aren't actually in the file, two files give different dates, a day is mentioned but no due date was worked out, and more.
 - **Handles paper:** handwritten notes, scanned invoices, photographed receipts.
@@ -64,6 +64,7 @@ pip install pillow
 
 | Variable | Default | Meaning |
 |---|---|---|
+| `AMADEUS_PORT` | `8765` | Port the dashboard is served on |
 | `SPIKE_BUSINESS` | `a small business` | Who the files belong to, used in every prompt and the page header |
 | `SPIKE_TODAY` | today's date | The date deadlines are measured from |
 | `SPIKE_MODEL` | `qwen2.5:3b` | Ollama model for extraction and ranking |

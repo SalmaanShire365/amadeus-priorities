@@ -48,14 +48,17 @@ def mark(item_key, action, note=""):
     *done* – owner has dealt with it; stays in handled view.
     *dismiss* – not actionable right now; needs a note explaining why.
     *reopen* – undo a previous done/dismiss.
+
+    Returns True when it was saved, False when nothing changed.
     """
     if action not in ("done", "dismiss", "reopen"):
-        return
+        return False
     if action == "dismiss" and not (note and note.strip()):
-        return
+        return False
     item = item_id(item_key)
     if item is None:
-        return
+        return False
     actions = engine.state.setdefault("actions", {})
-    actions[item_key] = {"action": action, "note": note, "at": "2026-12-22"}
+    actions[item_key] = {"action": action, "note": note, "at": engine.TODAY.isoformat()}
     engine.save_state()
+    return True

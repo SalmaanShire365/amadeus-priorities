@@ -74,7 +74,7 @@ class HandledTests(unittest.TestCase):
         actions = engine.state.get("actions") or {}
         self.assertIn("0", actions)
         self.assertEqual(actions["0"]["action"], "done")
-        self.assertEqual(actions["0"]["at"], "2026-12-22")
+        self.assertEqual(actions["0"]["at"], engine.TODAY.isoformat())
 
     def test_mark_dismiss_requires_note(self):
         handled.mark("0", "dismiss")
