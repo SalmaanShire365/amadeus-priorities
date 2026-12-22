@@ -176,14 +176,15 @@ def test_deadlines_include_overdue_and_next_10():
 # ---- emails section ------------------------------------------------------------
 
 def test_emails_needing_action_shown():
-    """Items with category=needs_action appear in emails section."""
+    """Emails the model marked needs_action appear; others do not."""
     from digest import render
-    items = [
-        _i("Reply to vendor", category="needs_action", subject="Invoice query",
-           from_addr="vendor@example.com", due="2026-12-16", ask="Confirm PO"),
-        _i("FYI memo", category="fyi", subject="FYI"),
-    ]
-    html = render(_make_state(items=items), date(2026, 12, 14))
+    state = _make_state(items=[])
+    state["files"] = {  # the shape extract() really saves
+        "email/a.eml": {"hash": "1", "items": [], "email": {"category": "needs_action", "subject": "Invoice query",
+                        "from": "vendor@example.com", "due": "2026-12-16", "ask": "Confirm PO"}},
+        "email/b.eml": {"hash": "2", "items": [], "email": {"category": "fyi", "subject": "FYI memo"}},
+    }
+    html = render(state, date(2026, 12, 14))
     assert "Invoice query" in html
     assert "vendor@example.com" in html
     assert "Confirm PO" in html

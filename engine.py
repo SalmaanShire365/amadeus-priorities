@@ -940,7 +940,18 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
+    def local_only(self):
+        """Only this computer's own page may talk to the engine, not another website open in the same browser."""
+        host = urllib.parse.urlsplit("//" + self.headers.get("Host", "")).hostname
+        origin = self.headers.get("Origin")
+        ok = host in ("127.0.0.1", "localhost") and (origin is None or origin == "http://" + self.headers["Host"])
+        if not ok:
+            self.send_error(403)
+        return ok
+
     def do_GET(self):
+        if not self.local_only():
+            return
         if self.path.startswith("/api/state"):
             with lock:
                 body = json.dumps({**state, "items": annotate(state["items"]), "stories": story_views(), "today": TODAY.isoformat(),
@@ -960,7 +971,7 @@ class Handler(BaseHTTPRequestHandler):
             body, ctype = (HERE / "index.html").read_bytes(), "text/html; charset=utf-8"
         elif self.path == "/digest":
             with lock:
-                body = digest.render(state, TODAY).encode()
+                body = digest.render({**state, "business": BUSINESS}, TODAY).encode()
             ctype = "text/html; charset=utf-8"
         else:
             self.send_error(404)
@@ -977,6 +988,8 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_POST(self):
+        if not self.local_only():
+            return
         url = urllib.parse.urlsplit(self.path)
         data = self.rfile.read(int(self.headers.get("Content-Length", 0)))
         if url.path == "/api/action":

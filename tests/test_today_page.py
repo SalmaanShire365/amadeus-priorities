@@ -52,23 +52,25 @@ class TestTodayPage(unittest.TestCase):
 
     # ---- TABS and view ----
 
-    def test_tabs_starts_with_stories_today(self):
-        """TABS must start with stories first, today second."""
-        m = re.search(r"const TABS = \[(.+?)\];", self.html, re.DOTALL)
-        self.assertIsNotNone(m, "TABS not found")
-        entries = m.group(1)
-        # Extract the first element of each inner array (tab identifiers)
-        inner = re.findall(r'\[\s*"(\w+)"\s*,', entries)
-        self.assertEqual(inner[0], "stories")
-        self.assertEqual(inner[1], "today")
+    def test_today_is_the_first_tab(self):
+        self.assertIn('const TABS = [["stories", "Today"', self.html)
 
-    def test_tabs_stories_before_today(self):
-        """stories tab index < today tab index."""
-        m = re.search(r"const TABS = \[(.+?)\];", self.html, re.DOTALL)
-        entries = m.group(1)
-        si = entries.index('"stories"')
-        ti = entries.index('"today"')
-        self.assertLess(si, ti)
+    def test_every_tab_has_a_page(self):
+        """A tab without a function in PAGES breaks the whole page when it is clicked."""
+        tabs = re.findall(r'\["(\w+)", "', re.search(r"const TABS = \[(.+?)\];", self.html, re.DOTALL).group(1))
+        pages = self.html[self.html.index("const PAGES = {"):self.html.index("function matching()")]
+        self.assertEqual([t for t in tabs if f"\n  {t}() {{" not in pages], [])
+
+    def test_story_row_closes_its_divs(self):
+        row = next(l for l in self.html.splitlines() if l.strip().startswith("const row = (s, text)"))
+        self.assertEqual(row.count("<div"), row.count("</div>"))
+
+    def test_money_uses_the_story_field(self):
+        self.assertNotIn("s.money_at_risk", self.html)
+
+    def test_story_can_be_confirmed_and_reopened(self):
+        for action in ("confirm", "resolve", "dismiss", "reopen"):
+            self.assertIn(f'act("{action}"', self.html)
 
     def test_view_default_stories(self):
         """Default view should be 'stories'."""
