@@ -83,6 +83,21 @@ class TestScoreFindings:
         assert total == 1
         assert len(extras) == 1
 
+    def test_label_evidence_has_extra_context(self):
+        """Labels carry extra fields (email, amounts) the audit keys don't; the keys must all agree."""
+        labels = {"findings": [{"id": "I2", "type": "billed_without_visit",
+                                "evidence": {"claim_id": "CLM-2612-023", "email": "email/2026-12-09_04.eml"}}]}
+        state = {"findings": [_mk_finding("billed_without_visit", {"claim_id": "CLM-2612-023"})]}
+        matched, total, extras = _score_findings(state, labels)
+        assert (matched, total, extras) == (1, 1, [])
+
+    def test_finding_key_missing_from_label(self):
+        labels = {"findings": [{"id": "I1", "type": "overtime", "evidence": {"caregiver_id": "C01"}}]}
+        state = {"findings": [_mk_finding("overtime", {"caregiver_id": "C01", "hours": 42.0})]}
+        matched, _, extras = _score_findings(state, labels)
+        assert matched == 0
+        assert len(extras) == 1
+
     def test_empty_labels(self):
         labels = {"findings": []}
         state = {"findings": [_mk_finding("overtime", {"caregiver_id": "C01", "hours": 42.0})]}
@@ -148,6 +163,18 @@ class TestScoreDeadlines:
         assert matched == 0
         assert total == 1
 
+    def test_reworded_title_matches_on_due_date(self):
+        labels = {"deadlines": [_mk_deadline_label("Submit home care license renewal", "email/2026-12-09_01.eml", "2027-01-15")]}
+        state = {"items": [{"title": "Renew the agency license",
+                            "sources": [{"file": "email/2026-12-09_01.eml", "due": "2027-01-15"}]}]}
+        assert _score_deadlines(state, labels) == (1, 1)
+
+    def test_reworded_title_wrong_due_no_match(self):
+        labels = {"deadlines": [_mk_deadline_label("Submit home care license renewal", "email/2026-12-09_01.eml", "2027-01-15")]}
+        state = {"items": [{"title": "Renew the agency license",
+                            "sources": [{"file": "email/2026-12-09_01.eml", "due": "2027-01-16"}]}]}
+        assert _score_deadlines(state, labels) == (0, 1)
+
     def test_no_match_no_source(self):
         """Missing sources list means source_match is False."""
         labels = {"deadlines": [_mk_deadline_label("Test item", "email/2026-12-09_01.eml")]}
@@ -199,11 +226,20 @@ class TestScoreEmails:
 
 # ---- _score_cross_links -------------------------------------------------------------
 
+# Story views carry the whole finding (as engine.story_views() returns); labels name findings by id.
+_CROSS_LABEL_FINDINGS = [
+    {"id": "I2", "type": "billed_without_visit", "evidence": {"claim_id": "CLM-2612-023", "email": "email/2026-12-09_04.eml"}},
+    {"id": "I8", "type": "worked_with_expired_credential", "evidence": {"caregiver_id": "C06", "credential": "CPR"}},
+]
+_I2_FINDING = {"id": "6e9b585e0080", "type": "billed_without_visit", "keys": {"claim_id": "CLM-2612-023"}}
+_I8_FINDING = {"id": "3bd7d8dbacdd", "type": "worked_with_expired_credential", "keys": {"caregiver_id": "C06", "credential": "CPR"}}
+
+
 class TestScoreCrossLinks:
     def test_perfect_match(self):
-        labels = {"cross_links": [{"finding": "I2", "with": "email/2026-12-09_04.eml"}]}
+        labels = {"findings": _CROSS_LABEL_FINDINGS, "cross_links": [{"finding": "I2", "with": "email/2026-12-09_04.eml"}]}
         state = {"_story_views": [{
-            "finding": "I2",
+            "finding": _I2_FINDING,
             "related": [{"file": "email/2026-12-09_04.eml", "words": "", "why": ""}],
         }]}
         matched, total = _score_cross_links(state, labels)
@@ -211,16 +247,16 @@ class TestScoreCrossLinks:
         assert total == 1
 
     def test_missing_link(self):
-        labels = {"cross_links": [{"finding": "I2", "with": "email/2026-12-09_04.eml"}]}
+        labels = {"findings": _CROSS_LABEL_FINDINGS, "cross_links": [{"finding": "I2", "with": "email/2026-12-09_04.eml"}]}
         state = {"_story_views": []}
         matched, total = _score_cross_links(state, labels)
         assert matched == 0
         assert total == 1
 
     def test_wrong_file(self):
-        labels = {"cross_links": [{"finding": "I2", "with": "email/2026-12-09_04.eml"}]}
+        labels = {"findings": _CROSS_LABEL_FINDINGS, "cross_links": [{"finding": "I2", "with": "email/2026-12-09_04.eml"}]}
         state = {"_story_views": [{
-            "finding": "I2",
+            "finding": _I2_FINDING,
             "related": [{"file": "email/2026-12-09_01.eml", "words": "", "why": ""}],
         }]}
         matched, total = _score_cross_links(state, labels)
@@ -228,20 +264,20 @@ class TestScoreCrossLinks:
         assert total == 1
 
     def test_multiple_links_partial(self):
-        labels = {"cross_links": [
+        labels = {"findings": _CROSS_LABEL_FINDINGS, "cross_links": [
             {"finding": "I2", "with": "email/2026-12-09_04.eml"},
             {"finding": "I8", "with": "letters/2026-12-08_state_survey_correction_order.pdf"},
         ]}
         state = {"_story_views": [
-            {"finding": "I2", "related": [{"file": "email/2026-12-09_04.eml", "words": "", "why": ""}]},
-            {"finding": "I8", "related": [{"file": "email/2026-12-09_01.eml", "words": "", "why": ""}]},
+            {"finding": _I2_FINDING, "related": [{"file": "email/2026-12-09_04.eml", "words": "", "why": ""}]},
+            {"finding": _I8_FINDING, "related": [{"file": "email/2026-12-09_01.eml", "words": "", "why": ""}]},
         ]}
         matched, total = _score_cross_links(state, labels)
         assert matched == 1
         assert total == 2
 
     def test_no_story_views_key(self):
-        labels = {"cross_links": [{"finding": "I2", "with": "email/test.eml"}]}
+        labels = {"findings": _CROSS_LABEL_FINDINGS, "cross_links": [{"finding": "I2", "with": "email/test.eml"}]}
         state = {}
         matched, total = _score_cross_links(state, labels)
         assert matched == 0
