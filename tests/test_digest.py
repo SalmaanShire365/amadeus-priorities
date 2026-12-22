@@ -17,7 +17,7 @@ import engine
 # ---- helpers ------------------------------------------------------------------
 
 def _make_state(findings=None, items=None, stories=None, files=None,
-                audit_sources=None, audit_error=None, business=None):
+                audit_sources=None, audit_error=None, business=None, actions=None):
     """Build a minimal state dict like the engine does."""
     return {
         "business": business or "Test Agency",
@@ -27,6 +27,7 @@ def _make_state(findings=None, items=None, stories=None, files=None,
         "files": files or {},
         "audit_sources": audit_sources or {},
         "audit_error": audit_error,
+        "actions": actions or {},
     }
 
 
@@ -306,3 +307,35 @@ def test_integration_with_sample_data(monkeypatch):
                      if f.get("severity") == "high" and f.get("id") != "I1"]
     if high_findings:
         assert "$" in html
+
+
+# ---- settled items filtering ---------------------------------------------------
+
+def test_settled_deadlines_excluded():
+    """Deadlines whose id is in actions with done/dismiss are excluded."""
+    from digest import render
+    items = [
+        {"id": 1, "title": "File taxes", "kind": "deadline", "status": "open", "days": 3, "due": "2026-12-17", "sources": []},
+        {"id": 2, "title": "Renew insurance", "kind": "deadline", "status": "open", "days": 5, "due": "2026-12-19", "sources": []},
+    ]
+    state = _make_state(
+        items=items,
+        actions={"2": {"action": "done", "note": "Paid", "at": "2026-12-14"}},
+    )
+    html = render(state, date(2026, 12, 14))
+    assert "File taxes" in html
+    assert "Renew insurance" not in html
+
+
+def test_settled_dismiss_excluded():
+    """Dismissed items are also excluded from the digest."""
+    from digest import render
+    items = [
+        {"id": 1, "title": "Call vendor", "kind": "deadline", "status": "open", "days": 2, "due": "2026-12-16", "sources": []},
+    ]
+    state = _make_state(
+        items=items,
+        actions={"1": {"action": "dismiss", "note": "Not needed", "at": "2026-12-14"}},
+    )
+    html = render(state, date(2026, 12, 14))
+    assert "Call vendor" not in html

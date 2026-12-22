@@ -23,6 +23,7 @@ import urllib.request
 import audits  # exact checks on structured exports, no model
 import dates  # date words -> due date, worked out in code
 import digest  # printable daily digest page
+import handled  # owner-done tracking for items
 import links  # which letters and emails mention a finding
 import stories  # the CPR story: flagged, then resolved with proof
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -672,6 +673,7 @@ def reconcile():
                                         "date_words": it.get("date_words"), "date_note": it.get("date_note")}]})
     for m in merged:  # date maths in code, not the model
         m["days"] = (dt.date.fromisoformat(m["due"]) - TODAY).days if m["due"] else None
+        m["id"] = handled.key(m)
     with lock:
         state["items"] = merged
         state["reconciled_at"] = time.strftime("%H:%M:%S")
@@ -860,6 +862,21 @@ def apply_action(req):
     return 200, {"id": sid, "state": story["state"], "why": story["why"]}
 
 
+def apply_handled_action(req):
+    """Handle an owner action on an item. Returns (status, body)."""
+    if not isinstance(req, dict):
+        return 400, {"error": "request must be a JSON object"}
+    item_key = req.get("id")
+    action = req.get("action")
+    note = req.get("note")
+    if not isinstance(item_key, str) or not isinstance(action, str):
+        return 400, {"error": "id and action must be strings"}
+    if action == "dismiss" and not (note and note.strip()):
+        return 400, {"error": "dismiss requires a note"}
+    handled.mark(item_key, action, note or "")
+    return 200, {"id": item_key, "action": action, "note": note}
+
+
 def save_state():
     """Write beside the old file, then swap, so a crash can't leave half a file."""
     with lock:
@@ -956,7 +973,8 @@ class Handler(BaseHTTPRequestHandler):
             with lock:
                 body = json.dumps({**state, "items": annotate(state["items"]), "stories": story_views(), "today": TODAY.isoformat(),
                                    "model": ACTIVE_MODEL, "business": BUSINESS,
-                                   "watched": str(WATCHED), "roots": state.get("roots", [])}).encode()
+                                   "watched": str(WATCHED), "roots": state.get("roots", []),
+                                   "actions": state.get("actions") or {}}).encode()
             ctype = "application/json"
         elif self.path.startswith("/api/file?"):
             key = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("key", [""])[0]
@@ -998,6 +1016,13 @@ class Handler(BaseHTTPRequestHandler):
             except (json.JSONDecodeError, ValueError):
                 return self.reply(400, {"error": "not JSON"})
             status, body = apply_action(req)
+            return self.reply(status, body)
+        if url.path == "/api/handled":
+            try:
+                req = json.loads(data)
+            except (json.JSONDecodeError, ValueError):
+                return self.reply(400, {"error": "not JSON"})
+            status, body = apply_handled_action(req)
             return self.reply(status, body)
         if url.path == "/api/upload":
             # name may carry a folder path from a folder pick; keep it, but confine it to watched/added/

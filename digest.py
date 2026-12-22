@@ -43,8 +43,11 @@ def render(state, today):
 
     # ---- Deadlines in next 10 days (days 0..10) plus overdue, skip done ----
     items = state.get("items") or []
+    actions = state.get("actions") or {}
+    settled = {str(k) for k, v in actions.items() if v.get("action") in ("done", "dismiss")}
     deadlines = [i for i in items
-                 if i.get("kind") == "deadline" and i.get("status") != "done"]
+                 if i.get("kind") == "deadline" and i.get("status") != "done" and
+                 str(i.get("id")) not in settled]
     deadlines = [d for d in deadlines
                  if (d.get("days") is not None and
                      (d["days"] <= 10 or d["days"] < 0))]
