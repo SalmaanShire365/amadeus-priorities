@@ -1330,7 +1330,7 @@ td p{margin:7px 0 0;max-width:420px}
 "use strict";
 const $ = id => document.getElementById(id);
 const E = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
-const TABS = [["stories", "Stories", "◎"], ["today", "Today", "◉"], ["attention", "Needs attention", "◉"], ["email_digest", "Email digest", "✉"], ["findings", "Audit findings", "◈"],
+const TABS = [["stories", "Today", "◎"], ["email_digest", "Email digest", "✉"], ["findings", "Audit findings", "◈"],
   ["inbox", "Document inbox", "▣"], ["inputs", "What to provide", "◇"], ["activity", "Activity & exports", "↗"]];
 const AREAS = {
   "Hours vs billing": ["billed_more_than_worked", "billed_without_visit", "visit_not_billed", "authorization_exceeded", "rate_mismatch", "overlapping_shifts", "overtime"],
@@ -1398,54 +1398,38 @@ const auditNotice = () => S.audit_error ? `<div class="errorbox"><b>The checks c
 const noFindings = () => S.audit_error ? "The checks could not finish." : Object.values(S.audit_sources || {}).some(Boolean) ? "No findings in the exports supplied. That does not establish compliance." : "No exports found yet. See What to provide.";
 
 const PAGES = {
-  overview() {
-    const f = findings(), its = items(), open = its.filter(i => i.status !== "done"), files = Object.values(S.files);
-    const late = open.filter(i => i.days !== null && i.days < 0).length, week = open.filter(i => i.days !== null && i.days >= 0 && i.days <= 7).length;
-    const unread = files.filter(x => x.hash === null).length, src = S.audit_sources || {};
-    return heading("From source files to a clear next step.", "What the checks found in your exports, and what your letters, emails and notes ask for.",
-      `<button class="btn" data-nav="findings">Review findings</button><a class="btn secondary" href="/digest" target="_blank">Open daily digest</a>`) + auditNotice() + metrics([
-      ["Money at risk", S.audit_error ? "—" : money(f.reduce((n, x) => n + (x.money_at_risk || 0), 0)), "Added across findings; some may overlap", true],
-      ["Audit findings", S.audit_error ? "—" : f.length, `${f.filter(x => x.severity === "high").length} high priority`, true],
-      ["Due in the next 7 days", week, late ? `${late} more past due` : "From letters, emails and notes"],
-      ["Files read", files.length, unread ? `${unread} could not be read` : reading() ? "Still reading" : "Watching for changes"],
-    ]) + `<div class="twocol"><section class="card"><div class="cardhead"><div><h2>Priority findings</h2><p class="small">Each one links to the rows behind it</p></div><button class="textbtn" data-nav="findings">View all →</button></div>
-      ${f.slice(0, 5).map(x => `<div class="findrow"><span class="flag">!</span><div><b>${E(x.title)}</b><p>${E(x.detail)}</p>${sevPill(x.severity)} ${x.money_at_risk ? pill(money(x.money_at_risk)) : ""}</div><button class="textbtn link" data-finding="${E(x.id)}">Inspect</button></div>`).join("") || `<div class="empty">${noFindings()}</div>`}</section>
-      <section class="card"><div class="cardhead"><div><h2>Source coverage</h2><p class="small">Which exports do the checks have?</p></div>${pill(`${Object.values(src).filter(Boolean).length} of ${Object.keys(EXPORTS).length}`)}</div>
-      ${Object.entries(EXPORTS).map(([k, [name]]) => `<div class="statusline"><span>${name}</span>${src[k] ? pill("Found", "good") : pill("Not found", "warn")}</div>`).join("")}
-      <p class="sectionnote">Coverage is not a compliance score. A check is skipped when its export is missing.</p></section></div>
-      <section class="card"><h2>Next two weeks</h2><p class="small">Each dot is one dated item. Select it to see the source.</p>${timeline(its)}</section>`;
-  },
   stories() {
-    const all = stories(), need = all.filter(s => NEEDS_YOU.includes(s.state)), changed = all.filter(s => changes(s).length), calm = all.filter(s => s.state === "Resolved" && daysAgo(s.resolved_on) <= 7), monitoring = all.filter(s => s.conflicts && s.conflicts.length);
-    const row = (s, text) => `<div class="findrow"><div><div><b>${E(s.title)}</b><p>${E(text)}</p>${storyPill(s)}</div><button class="textbtn link" data-story="${E(s.id)}">Open story</button></div>`;
-    const block = (title, note, list, textFn, empty) => `<section class="card"><h2>${title}</h2><p class="small">${note}</p>${list.map(s => row(s, textFn(s))).join("") || `<div class="empty">${empty}</div>`}</section>`;
-    return heading("What needs you today?", "Every open story, recent change, and what you can stop worrying about.") + auditNotice() +
-      metrics([
-        ["Needs you", need.length, need.length ? "Open or needs your review" : "All clear"],
-        ["Money at risk", money(all.reduce((n, s) => n + (s.money_at_risk || 0), 0)), "Added across all stories"],
-        ["Changed in 7 days", changed.length, "Recent events across stories"],
-        ["Settled in 7 days", calm.length, "With proof on record"],
-      ]) + `<div class="twocol">` +
-        block("What needs my attention?", "Problems that are open, or changes that need a person to look.", need, s => s.why, S.audit_error ? "The checks could not finish." : "No stories need you right now.") +
-        block("What changed?", "Recent events across all stories.", changed, s => { const e = changes(s).at(-1); return `${day(e.on)}: ${e.what}`; }, "No changes in the last 7 days.") +
-      `</div>` +
-      `<div class="twocol">` +
-        block("What can I stop worrying about?", "Settled in the last 7 days, with the record that proves it.", calm, s => s.why, "Nothing has been settled in the last 7 days.") +
-        block("Keeping an eye on", "Stories with active monitoring or conflicts.", monitoring, s => s.conflicts.map(c => E(c.why)).join("; "), "No active monitoring.") +
-      `</div>`;
-  },
-  attention() {
-    const its = items(), open = its.filter(i => i.status !== "done"), count = b => its.filter(i => bucket(i) === b).length;
+    const all = stories(), need = all.filter(s => NEEDS_YOU.includes(s.state)), changed = all.filter(s => changes(s).length), calm = all.filter(s => s.state === "Resolved" && daysAgo(s.resolved_on) <= 7), monitoring = all.filter(s => s.state === "Monitoring"), dismissed = all.filter(s => s.state === "Archived");
+    const its = items(), open = its.filter(i => i.status !== "done"), late = open.filter(i => i.days !== null && i.days < 0).length, week = open.filter(i => i.days !== null && i.days >= 0 && i.days <= 7).length;
+    const count = b => its.filter(i => bucket(i) === b).length;
     const pick = {open: i => i.status !== "done", waiting: i => i.kind === "customer_waiting" && i.status !== "done", issues: i => i.issues.length}[show] || (i => bucket(i) === show);
     const list = its.filter(pick).sort(order);
-    return heading("What needs your attention?", "Deadlines, requests and open questions found in your documents, each with the words it came from.") + metrics([
-      ["Needs you now", count("now"), "Urgent or past due", true], ["Next 7 days", count("week"), "Besides those that need you now"],
-      ["Waiting for a reply", open.filter(i => i.kind === "customer_waiting").length, "No reply found in your files"],
-      ["Check by hand", its.filter(i => i.issues.length).length, "Dates disagree, or proof is weak", true],
+    const f = findings(), high = f.filter(x => x.severity === "high").length;
+    const row = (s, text) => `<div class="findrow"><div><b>${E(s.title)}</b><p>${E(text)}</p>${storyPill(s)}</div><button class="textbtn link" data-story="${E(s.id)}">Open story</button></div>`;
+    const block = (title, note, list, textFn, empty) => `<section class="card"><h2>${title}</h2><p class="small">${note}</p>${list.map(s => row(s, textFn(s))).join("") || `<div class="empty">${empty}</div>`}</section>`;
+    return heading("What needs you today?", "Every open story, item, deadline and what you can stop worrying about.") + auditNotice() + metrics([
+      ["Money at risk", money(need.reduce((n, s) => n + (s.money || 0), 0)), "Across open stories; some may overlap"],
+      ["Audit findings", f.length, `${high} high priority`, true],
+      ["Due in the next 7 days", week, late ? `${late} more past due` : "From letters, emails and notes"],
+      ["Stories need you", need.length, need.length ? "Open or needs your review" : "All clear"],
     ]) + `<div class="tabstrip">${SHOW.map(([k, n]) => `<button class="${show === k ? "active" : ""}" data-show="${k}" aria-pressed="${show === k}">${n}</button>`).join("")}</div>` +
-    table("Items from your documents", `${list.length} shown`, ["Priority / item", "Due", "Source", ""], list.map(it => `<tr><td>${priPill(it)} ${pill(KIND[it.kind] || it.kind)} ${it.issues.length ? pill("check by hand", "warn") : ""}<p><b>${E(it.title)}</b></p><span class="muted">${E(it.why)}${it.owner ? ` · ${E(it.owner)}` : ""}</span></td><td>${due(it)}</td><td>${[...new Set(it.sources.map(s => `${E(base(s.file))}<span class="muted">${s.start ? "line " + s.start : "quote not located"}</span>`))].slice(0, 3).join("")}</td><td><button class="textbtn" data-item="${it.i}">Inspect →</button></td></tr>`),
+    `<div class="twocol">
+      <section class="card"><h2>Next two weeks</h2><p class="small">Each dot is one dated item. Select it to see the source.</p>${timeline(its)}</section>
+      <section class="card"><div class="cardhead"><div><h2>Priority findings</h2><p class="small">Each one links to the rows behind it</p></div></div>
+        ${f.slice(0, 5).map(x => `<div class="findrow"><span class="flag">!</span><div><b>${E(x.title)}</b><p>${E(x.detail)}</p>${sevPill(x.severity)} ${x.money_at_risk ? pill(money(x.money_at_risk)) : ""}</div><button class="textbtn link" data-finding="${E(x.id)}">Inspect</button></div>`).join("") || `<div class="empty">${noFindings()}</div>`}</section>
+    </div>` +
+    `<div class="twocol">` +
+      block("What needs my attention?", "Problems that are open, or changes that need a person to look.", need, s => s.why, "No stories need you right now.") +
+      block("What can I stop worrying about?", "Settled in the last 7 days, with the record that proves it.", calm, s => s.why, "Nothing has been settled in the last 7 days.") +
+    `</div>` +
+    `<div class="twocol">` +
+      block("What changed?", "Recent events across all stories.", changed, s => { const e = changes(s).at(-1); return `${day(e.on)}: ${e.what}`; }, "No changes in the last 7 days.") +
+      block("Keeping an eye on", "Not urgent yet. Clearview tells you if that changes.", monitoring, s => s.why, "Nothing to watch right now.") +
+    `</div>` + (dismissed.length ? block("Dismissed", "Open one to read your note or bring it back.", dismissed, s => s.why, "") : "") +
+    `<section class="card"><h2>Items from your documents</h2><p class="small">${list.length} shown. Each one links to its source.</p>` +
+    table("Items", `${list.length} shown`, ["Priority / item", "Due", "Source", ""], list.map(it => `<tr><td>${priPill(it)} ${pill(KIND[it.kind] || it.kind)} ${it.issues.length ? pill("check by hand", "warn") : ""}<p><b>${E(it.title)}</b></p><span class="muted">${E(it.why)}${it.owner ? ` · ${E(it.owner)}` : ""}</span></td><td>${due(it)}</td><td>${[...new Set(it.sources.map(s => `${E(base(s.file))}<span class="muted">${s.start ? "line " + s.start : "quote not located"}</span>`))].slice(0, 3).join("")}</td><td><button class="textbtn" data-item="${E(it.id)}">Inspect →</button></td></tr>`),
       reading() ? "Still reading your documents…" : "Nothing here.") +
-    `<p class="sectionnote">A local model reads these documents and can make mistakes. Open an item to compare it with the original words.</p>`;
+    `<p class="sectionnote">A local model reads these documents and can make mistakes. Open an item to compare it with the original words.</p></section>`;
   },
   findings() {
     const f = findings();
@@ -1462,7 +1446,7 @@ const PAGES = {
     return heading("Start with the files you already have.", "Letters, emails, reports, spreadsheets and paperwork photos. New and changed files are read automatically.") +
       `<section class="uploadzone"><h3>Add reports, notes or photos</h3><p>PDF · Word DOCX · Excel XLSX · CSV · TXT / Markdown · email EML · JPG, PNG, WebP and TIFF photos<br>Choose files or drop them anywhere on this page.</p>
       <div class="actions"><button class="btn" data-pick="files">Choose files</button><button class="btn secondary" data-pick="folder">Choose a folder</button></div>${uploadNote ? `<p role="status">${E(uploadNote)}</p>` : ""}</section>
-      <p class="sectionnote">Added files are copied to <span class="mono">watched/added</span> and read for dates and requests. Exports for the audit checks are recognised by their columns. Upload them anywhere in the watched folder and the checks will find them. They must also go in the folders listed under <button class="linktext" data-nav="inputs">What to provide</button>.</p>` +
+      <p class="sectionnote">Added files are copied to <span class="mono">watched/added</span> and read for dates and requests. Exports for the audit checks are recognised by their columns. Upload them anywhere in the watched folder and the checks will find them. See <button class="linktext" data-nav="inputs">What to provide</button> for the list.</p>` +
       table("Documents", plural(files.length, "file"), ["File", "Read by", "Items found", "Status"], files.map(([name, f]) => `<tr><td><b>${E(base(name))}</b><span class="muted">${E(name)}</span></td><td>${E(readBy(f))}</td><td class="num">${f.items.length}</td><td>${f.hash === null ? pill("Could not read", "bad") : f.note ? pill("Read with a note", "warn") : pill("Read", "good")} ${used.has(name) ? pill("Used in checks", "info") : ""}${f.note ? `<span class="muted">${E(f.note)}</span>` : ""}</td></tr>`), "No files yet. Add some above.") +
       `<section class="card"><h2>Watch another folder</h2><p class="small">Paste a folder path, such as a synced Google Drive or network share. Files stay where they are. These files are read for dates and requests, not for the audit checks.</p>
       ${(S.roots || []).map(r => `<div class="statusline"><span class="mono">${E(r)}</span><button class="textbtn" data-unwatch="${E(r)}">Stop watching</button></div>`).join("")}
@@ -1483,16 +1467,17 @@ const PAGES = {
   },
   email_digest() {
     const emails = Object.entries(S.files).filter(([k, f]) => k.endsWith(".eml") && f.email && !f.email.error);
+    const unread = Object.entries(S.files).filter(([k, f]) => k.endsWith(".eml") && (f.hash === null || f.email?.error)).length;
     const catLabel = {all: "All emails", needs_action: "Needs action", fyi: "FYI", ignore: "Ignore"};
     const list = emailFilter === "all" ? emails : emails.filter(([k, f]) => f.email.category === emailFilter);
     const count = b => emailFilter === "all" ? b.length : b.filter(([, f]) => f.email.category === emailFilter).length;
-    return heading("Emails found in your documents.", "Each email is classified as needs action, FYI or ignore. Open one to read the model's summary and quote.") +
+    return heading("Emails found in your documents.", "Each email is classified as needs action, FYI or ignore. Open one to read the model's summary and quote.") + (unread ? `<div class="errorbox"><b>${plural(unread, "email")} could not be read.</b> The reading model may be offline. Clearview tries again by itself.</div>` : "") +
       `<div class="tabstrip">${["all", "needs_action", "fyi", "ignore"].map(k => `<button class="${emailFilter === k ? "active" : ""}" data-email-filter="${k}" aria-pressed="${emailFilter === k}">${catLabel[k]}</button>`).join("")}</div>` +
       table("Emails", `${list.length} shown`, ["Email", "What it says", "Due", ""], list.map(([rel, f]) => {
         const e = f.email;
-        const subj = f.subject || base(rel);
+        const subj = e.subject || base(rel);
         return `<tr><td><b>${E(subj)}</b><p class="muted">${E(e.ask || "")}</p></td><td>${E(e.summary)}</td><td>${e.due ? day(e.due) : "—"}</td><td><button class="textbtn" data-item="${E(rel)}">Inspect →</button></td></tr>`;
-      }), emails.length ? "No emails yet." : "Nothing here.") +
+      }), emails.length ? "Nothing here." : "No emails read yet.") +
       `<p class="sectionnote">A local model classifies each email and extracts its key points. Verify important items by inspecting the quote.</p>`;
   },
 };
@@ -1516,7 +1501,7 @@ function timeline(list) {
   for (const it of list.filter(i => i.days !== null && i.days >= start && i.days < start + days).sort(order)) {
     const n = stack[it.days] = (stack[it.days] || 0) + 1, label = `${it.title}, ${day(it.due)}, ${it.status === "done" ? "done" : it.priority}`;
     const fill = it.status === "done" ? "#b9cbb4" : {urgent: "#a4453d", high: "#d39852"}[it.priority] || "#6e9273";
-    g += `<circle class="tl-dot" data-item="${it.i}" tabindex="0" role="button" aria-label="${E(label)}" cx="${x(it.days)}" cy="${H - 42 - (n - 1) * 18}" r="7" fill="${fill}" stroke="#fff" stroke-width="2"><title>${E(label)}</title></circle>`;
+    g += `<circle class="tl-dot" data-item="${E(it.id)}" tabindex="0" role="button" aria-label="${E(label)}" cx="${x(it.days)}" cy="${H - 42 - (n - 1) * 18}" r="7" fill="${fill}" stroke="#fff" stroke-width="2"><title>${E(label)}</title></circle>`;
   }
   const open = list.filter(i => i.status !== "done"), off = open.filter(i => i.days === null || i.days < start || i.days >= start + days).length;
   return `<div class="timeline"><svg viewBox="0 0 ${W} ${H}" role="group" aria-label="Items by due date">${g}</svg></div><p class="sectionnote">Red is urgent, amber is high, green is normal or low, pale is done.${off ? ` ${plural(off, "open item")} not shown: no date, or outside this range.` : ""}</p>`;
@@ -1538,8 +1523,9 @@ function storyDrawer(id) {
   const card = (title, file, row) => `<section class="card" style="margin:14px 0;padding:17px"><h3>${E(title)}</h3><span class="mono muted">${E(file)}</span>${grid(Object.entries(row).map(([k, v]) => [k.replace(/_/g, " "), E(v === "" || v === null ? "—" : v), k === "cpr_expires"]))}</section>`;
   const proof = s.facts.filter(f => f.proof && f.status !== "open"), worked = s.events.filter(e => e.history && e.what.startsWith("Worked")).length;
   const conflictNotice = s.conflicts && s.conflicts.length ? `<div class="notice"><b>Conflict detected.</b> ${E(s.conflicts.map(c => c.why).join("; "))} Review before acting.</div>` : "";
-  const ownerSection = s.owner ? `<h3 style="margin-top:22px">You ${s.owner.action === "resolve" ? "resolved" : s.owner.action === "dismiss" ? "dismissed" : s.owner.action} this story</h3><p class="small">${E(s.owner.note)}</p>` : "";
-  const confirmationNote = s.state !== "Resolved" && !s.owner ? `<h3 style="margin-top:22px">What do you want to do?</h3><textarea id="owner-note" rows="3" placeholder="Add a note about your decision..." style="width:100%;resize:vertical;margin-bottom:10px"></textarea><div><button class="btn" data-sid="${E(s.id)}" data-act="resolve">Resolve</button> <button class="btn" data-sid="${E(s.id)}" data-act="dismiss">Dismiss</button></div>` : "";
+  const ownerSection = s.owner ? `<h3 style="margin-top:22px">You ${s.owner.action === "resolve" ? "resolved" : s.owner.action === "dismiss" ? "dismissed" : "confirmed"} this story</h3><p class="small">${E(s.owner.note)}</p>` : "";
+  const settled = s.state === "Resolved" || s.state === "Archived", act = (a, label, cls = " secondary") => `<button class="btn${cls}" data-sid="${E(s.id)}" data-act="${a}">${label}</button>`;
+  const confirmationNote = settled ? (s.owner ? `<p>${act("reopen", "Bring it back")}</p>` : "") : `<h3 style="margin-top:22px">What do you want to do?</h3><p class="small">Resolve and dismiss need a short reason. A new record brings the story back.</p><textarea id="owner-note" rows="3" placeholder="Add a note about your decision..." style="width:100%;resize:vertical;margin-bottom:10px"></textarea><div>${s.owner?.action === "confirm" ? "" : act("confirm", "This is a real problem")} ${act("resolve", "Mark resolved", "")} ${act("dismiss", "Dismiss")}</div>`;
   return `<div class="eyebrow">Story</div><h2 id="drawer-title">${E(s.title)}</h2>${storyPill(s)}${conflictNotice}
     <h3 style="margin-top:22px">Why is this on my screen?</h3><div class="explain">${E(s.why)}</div>
     ${s.state === "Resolved" && worked ? `<div class="notice">The certificate is current again. The ${plural(worked, "visit")} worked while it was expired ${worked === 1 ? "stays" : "stay"} on record below.</div>` : ""}
@@ -1548,11 +1534,13 @@ function storyDrawer(id) {
     <h3 style="margin-top:22px">Timeline</h3>${s.events.map(e => `<div class="findrow"><span class="num small" style="flex:0 0 82px">${E(day(e.on))}</span><div><b>${E(e.what)}</b><p>${E(e.why)}</p>${e.file ? `<span class="mono muted">${E(e.file)}</span>` : ""}</div></div>`).join("")}
     <h3 style="margin-top:22px">What was flagged</h3>${s.facts.map(f => f.rows.map(r => card(r.key, r.file, r.row)).join("")).join("")}
     ${s.related.length ? `<h3 style="margin-top:22px">May be related</h3><p class="small">These mention the same subject. They do not change this story, and may have their own deadline.</p>${s.related.map(r => `<section class="card" style="margin:14px 0;padding:17px"><h3>${E(base(r.file))}</h3><p class="small">${E(r.why)}</p><div class="excerpt">${r.context.map(([n, line]) => `<div class="${r.start && n >= r.start && n <= r.end ? "hit" : ""}"><span class="ln">${n}</span><span>${E(line) || " "}</span></div>`).join("")}</div><a class="small" href="/api/file?key=${encodeURIComponent(r.file)}" download="${E(base(r.file))}">Download original ↓</a></section>`).join("")}` : ""}
-    <div class="notice">How records were matched: ${E(s.title.toLowerCase().replace(/ /g, "_"))}. Check the original record before changing a claim, schedule or payment.</div>`;
+    <div class="notice">A story is a reason to check, not a billing or compliance decision. Check the original record before changing a claim, schedule or payment.</div>`;
 }
-function itemDrawer(i) {
-  const it = items()[i];
+function itemDrawer(it) {
   if (!it) return null;
+  const act = S?.actions?.[it.id], done = act && act.action === "done", dismissed = act && act.action === "dismiss";
+  const ownerSection = done ? `<h3 style="margin-top:22px">Marked as handled</h3><p class="small">${E(act.note)}</p>` : dismissed ? `<h3 style="margin-top:22px">Dismissed</h3><p class="small">${E(act.note)}</p>` : "";
+  const confirmationNote = done || dismissed ? `<p style="margin-top:10px"><button class="btn secondary" data-item="${E(it.id)}" data-act="reopen">Bring it back</button></p>` : `<h3 style="margin-top:22px">What did you do?</h3><p class="small">Done for when you've handled it. Dismiss needs a note explaining why.</p><textarea id="owner-note" rows="3" placeholder="Add a note…" style="width:100%;resize:vertical;margin-bottom:10px"></textarea><div><button class="btn" data-item="${E(it.id)}" data-act="done">Done</button> <button class="btn secondary" data-item="${E(it.id)}" data-act="dismiss">Dismiss</button></div>`;
   return `<div class="eyebrow">${E(KIND[it.kind] || it.kind)}</div><h2 id="drawer-title">${E(it.title)}</h2>${priPill(it)}<div class="explain">${E(it.why)}</div>` +
     grid([["Due", due(it)], ["Owner", E(it.owner || "Not stated")]]) + it.issues.map(s => `<div class="notice"><b>${E(s.label)}.</b> ${E(s.detail)}</div>`).join("") +
     `<h3>Where this came from</h3>` + it.sources.map(s => {
@@ -1560,8 +1548,8 @@ function itemDrawer(i) {
       return `<section class="card" style="margin:14px 0;padding:17px"><h3>${E(base(s.file))}</h3><span class="mono muted">${E(s.file)}</span><p>${pill(...match)} ${s.start ? pill("line " + s.start) : ""} ${f.reader ? pill("read by " + readBy(f)) : ""}</p>
         ${f.kind === "image" ? `<img class="scanimg" src="/api/file?key=${encodeURIComponent(s.file)}" alt="Original scan of ${E(base(s.file))}">` : ""}
         <div class="excerpt">${(s.context || []).map(([n, line]) => `<div class="${s.start && n >= s.start && n <= s.end ? "hit" : ""}"><span class="ln">${n}</span><span>${E(line) || " "}</span></div>`).join("")}</div>
-        <p class="sectionnote">Model quoted: “${E(s.evidence)}”</p><a class="small" href="/api/file?key=${encodeURIComponent(s.file)}" download="${E(base(s.file))}">Download original ↓</a></section>`;
-    }).join("");
+        <p class="sectionnote">Model quoted: "${E(s.evidence)}"</p><a class="small" href="/api/file?key=${encodeURIComponent(s.file)}" download="${E(base(s.file))}">Download original ↓</a></section>`;
+    }).join("") + (done || dismissed ? ownerSection + confirmationNote : confirmationNote);
 }
 function emailDrawer(rel) {
   const f = S.files[rel];
@@ -1569,7 +1557,7 @@ function emailDrawer(rel) {
   const e = f.email;
   const catTone = {needs_action: "bad", fyi: "info", ignore: "muted"}[e.category] || "";
   const lines = (f.text || "").split("\n");
-  return `<div class="eyebrow">${e.category === "needs_action" ? "Needs action" : e.category === "fyi" ? "FYI" : "Ignore"}</div><h2 id="drawer-title">${E(f.subject || base(rel))}</h2>${e.ask ? `<div class="explain">Request: ${E(e.ask)}</div>` : ""}` +
+  return `<div class="eyebrow">${e.category === "needs_action" ? "Needs action" : e.category === "fyi" ? "FYI" : "Ignore"}</div><h2 id="drawer-title">${E(e.subject || base(rel))}</h2>${e.ask ? `<div class="explain">Request: ${E(e.ask)}</div>` : ""}` +
     `<p>${E(e.summary)}</p>` + grid([["Category", pill(e.category.replace(/_/g, " "), catTone)], ["Due", e.due ? day(e.due) : "—"]]) +
     (e.quote ? `<h3>Model quote</h3><div class="excerpt">${lines.map((line, n) => {
       const hit = e.quote && line.toLowerCase().includes(e.quote.toLowerCase());
@@ -1620,7 +1608,13 @@ async function ownerAction(id, action) {
   const note = document.querySelector(".drawer #owner-note");
   try {
     const r = await fetch("/api/action", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id, action, note: note ? note.value : ""})});
-    if (r.ok) { await tick(); } else { const j = await r.json(); notice(j.error || "Action failed"); }
+    if (r.ok) { if (note) note.value = ""; notice({confirm: "Marked as a real problem.", resolve: "Marked resolved.", dismiss: "Dismissed. Find it at the bottom of Today.", reopen: "Back on your list."}[action]); await tick(); } else { const j = await r.json(); notice(j.error || "Action failed"); }
+  } catch { notice("The engine is not running."); }
+}
+async function itemAction(id, action) {
+  try {
+    const r = await fetch("/api/handled", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id, action})});
+    if (r.ok) { notice({done: "Handled.", dismiss: "Dismissed.", reopen: "Back on your list."}[action] || "Done."); await tick(); } else { const j = await r.json(); notice(j.error || "Action failed"); }
   } catch { notice("The engine is not running."); }
 }
 function render() {
@@ -1628,7 +1622,7 @@ function render() {
   st.className = "status" + (!online ? " off" : reading() ? " busy" : "");
   st.lastElementChild.textContent = !online ? "Engine not running" : reading() ? S.status[0].toUpperCase() + S.status.slice(1) : "Up to date";
   if (!S) { put("content", `<div class="empty">${online ? "Loading…" : "Waiting for the engine. Start it with python3 engine.py."}</div>`); return; }
-  const counts = {attention: items().filter(i => bucket(i) === "now").length, findings: findings().length, stories: stories().filter(s => NEEDS_YOU.includes(s.state)).length};
+  const counts = {findings: findings().length, stories: stories().filter(s => NEEDS_YOU.includes(s.state)).length};
   put("nav", TABS.map(([k, n, ic]) => `<button id="nav-${k}" class="${view === k ? "active" : ""}" data-nav="${k}" ${view === k ? 'aria-current="page"' : ""}><span class="ic" aria-hidden="true">${ic}</span>${n}${counts[k] ? `<span class="n">${counts[k]}</span>` : ""}</button>`).join(""));
   put("crumb", `${E(S.business)}<span>/</span>${TABS.find(t => t[0] === view)[1]}`);
   $("reader").textContent = `Documents read by ${S.model}`;
@@ -1682,10 +1676,16 @@ document.addEventListener("click", e => {
   else if (d.nav) go(d.nav);
   else if (d.finding) openDrawer("finding", d.finding, t);
   else if (d.story) openDrawer("story", d.story, t);
-  else if (d.item) openDrawer(isNaN(+d.item) ? "email" : "item", isNaN(+d.item) ? d.item : +d.item, t);
+  else if (d.item) {
+      if (S && S.files[d.item]) openDrawer("email", d.item, t);
+      else { const it = (S?.items || []).find(x => x.id === d.item); openDrawer("item", it || d.item, t); }
+    }
   else if (d.emailFilter !== undefined) { emailFilter = d.emailFilter; render(); }
   else if (d.show) { show = d.show; render(); }
-  else if (d.act) ownerAction(d.sid, d.act);
+  else if (d.act) {
+      if (d.sid) ownerAction(d.sid, d.act);
+      else if (d.item) itemAction(d.item, d.act);
+    }
   else if (d.pick) $("pick-" + d.pick).click();
   else if (d.export) exportFindings(d.export);
   else if (d.unwatch) setFolder(d.unwatch, true);
@@ -1697,7 +1697,7 @@ document.addEventListener("input", e => {
 document.addEventListener("submit", e => { if (e.target.id === "folderform") { e.preventDefault(); const p = $("folderpath").value.trim(); if (p) setFolder(p, false); } });
 document.addEventListener("keydown", e => {
   if (e.key === "Escape") closeDrawer();
-  if ((e.key === "Enter" || e.key === " ") && e.target.classList?.contains("tl-dot")) { e.preventDefault(); openDrawer("item", +e.target.dataset.item, e.target); }
+  if ((e.key === "Enter" || e.key === " ") && e.target.classList?.contains("tl-dot")) { e.preventDefault(); const it = S?.items?.find(x => x.id === e.target.dataset.item); openDrawer("item", it || e.target.dataset.item, e.target); }
   if (e.key === "Tab" && opened) {
     const all = [...document.querySelectorAll(".drawer button, .drawer a")], first = all[0], last = all[all.length - 1];
     if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); } else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }

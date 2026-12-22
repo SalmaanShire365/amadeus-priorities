@@ -6,6 +6,7 @@ Monday 14 Dec 2026.
 ## Before the demo
 - [ ] The model server (llama-server on SERN) is running. If it is not, the audit checks still work, but the
       letters and emails show "Could not read". Say so if that happens.
+- [ ] Start the demo early and wait until the top bar says "Up to date" and the Email digest page lists 8 emails.
 - [ ] Do a full practice run of the steps below once, the same day.
 - [ ] Close other apps and notifications. Make the browser full screen.
 - [ ] Open a terminal in the repo folder.
@@ -17,7 +18,7 @@ python3 engine.py --demo larkspur
 Open http://127.0.0.1:8765.
 
 What to say: "This is a fresh copy of one week of Larkspur's exports, emails and one state letter. It runs on
-this computer. Your own folder and saved work are not touched." (The demo runs in `runs/demo-larkspur/`.)
+computers we control, not a cloud service. Your own folder and saved work are not touched." (The demo runs in `runs/demo-larkspur/`.)
 
 ## 2. Overview: 12 problems (2 min)
 The Overview and Audit findings pages show 12 problems found in the exports. Open any one: it shows the exact
@@ -34,7 +35,7 @@ What to say: "Clearview shows both records side by side. It doesn't decide which
 checks and fixes it."
 
 ## 4. Ben Carter's expired CPR (2 min)
-Open the Stories page, then the Ben Carter CPR story. His CPR expired on 30 Nov. The timeline shows 2 visits
+Open the Today page, then the Ben Carter CPR story. His CPR expired on 30 Nov. The timeline shows 2 visits
 he worked after that date (V1006 and V1014).
 
 At the bottom, under "May be related", is the state survey correction order. It is about missing CPR records.
@@ -47,7 +48,7 @@ The office gets an updated credentials export. In a second terminal, in the repo
 ```bash
 cp samples/larkspur-home-care/demo/caregiver_credentials_2026-12-14.xlsx runs/demo-larkspur/watched/hr/
 ```
-Within about 5 seconds, the CPR story moves to "What can I stop worrying about?" on the Stories page. Open it:
+Within about 5 seconds, the CPR story moves to "What can I stop worrying about?" on the Today page. Open it:
 it shows the old expiry date and the new one, with the row from the new file as proof. The 2 visits worked
 while it was expired stay on record.
 
@@ -65,8 +66,8 @@ Reload the page. The CPR story is still resolved.
 
 What to say: "Your work is saved. When you open it tomorrow, what you settled stays settled."
 
-(Note: the dashboard has no button yet to resolve a story by hand with a note. In this demo the story is
-resolved by the new export in step 5.)
+You can also settle a story by hand: open it, write a short reason, then choose Mark resolved or Dismiss.
+Open it again and choose Bring it back to undo that.
 
 ## 7. What it does not do (1 min)
 - It sends nothing and edits nothing. No emails go out. Your billing, EVV and HR systems are not changed.

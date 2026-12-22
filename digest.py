@@ -35,7 +35,7 @@ def render(state, today):
         for e in (f.get("evidence") or []):
             file = _esc(e.get("file", "?"))
             key = _esc(e.get("key", "?"))
-            ev += f'<tr><td>{file}</td><td>{key}</td></tr>'
+            ev += f'<div>{key} <small>{file}</small></div>'
         high_rows += (
             f'<tr><td style="vertical-align:top">{_esc(f.get("title",""))}</td>'
             f'<td>{money_html}</td><td>{ev}</td></tr>\n'
@@ -43,12 +43,16 @@ def render(state, today):
 
     # ---- Deadlines in next 10 days (days 0..10) plus overdue, skip done ----
     items = state.get("items") or []
+    actions = state.get("actions") or {}
+    settled = {str(k) for k, v in actions.items() if v.get("action") in ("done", "dismiss")}
     deadlines = [i for i in items
-                 if i.get("kind") == "deadline" and i.get("status") != "done"]
+                 if i.get("kind") == "deadline" and i.get("status") != "done" and
+                 str(i.get("id")) not in settled]
     deadlines = [d for d in deadlines
                  if (d.get("days") is not None and
                      (d["days"] <= 10 or d["days"] < 0))]
 
+    deadlines.sort(key=lambda d: d.get("due") or "9999")
     dead_rows = ""
     for d in deadlines:
         days = d.get("days")
@@ -61,7 +65,9 @@ def render(state, today):
         )
 
     # ---- Emails needing action (category="needs_action") ----
-    emails = [i for i in items if i.get("category") == "needs_action"]
+    emails = [{**f["email"], "file": rel} for rel, f in sorted((state.get("files") or {}).items())
+              if (f.get("email") or {}).get("category") == "needs_action"]
+    emails.sort(key=lambda e: e.get("due") or "9999")
 
     mail_rows = ""
     for e in (emails or []):
@@ -102,7 +108,7 @@ def render(state, today):
     business = _esc(state.get("business") or "Your business")
 
     return (
-        f'<html><head><meta charset="utf-8">'
+        f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Daily digest</title>'
         f'<style>'
         f'body {{ font-family: system-ui, sans-serif; max-width: 800px; margin: 2em auto; padding: 0 1em; color: #182d2a; }}'
         f'table {{ border-collapse: collapse; width: 100%; margin: 1em 0; }}'
