@@ -19,7 +19,9 @@ import os
 import pathlib
 import shutil
 import sys
+import tempfile
 import time
+import urllib.request
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE / "samples" / "larkspur-home-care"
@@ -35,10 +37,13 @@ import engine  # noqa: E402
 
 def _copy_to_temp():
     """Copy the Larkspur watched folder to a temp dir. Return (watched_path, state_path, tmp_root)."""
-    tmp_root = pathlib.Path(os.environ.get("E2E_TMP_DIR", str(pathlib.Path(os.getpid()).name + "_e2e")))
-    if tmp_root.exists():
-        shutil.rmtree(tmp_root)
-    tmp_root.mkdir(exist_ok=True)
+    if os.environ.get("E2E_TMP_DIR"):
+        tmp_root = pathlib.Path(os.environ["E2E_TMP_DIR"])
+        if tmp_root.exists():
+            shutil.rmtree(tmp_root)
+        tmp_root.mkdir(parents=True)
+    else:
+        tmp_root = pathlib.Path(tempfile.mkdtemp(prefix="clearview_e2e_"))
     watched = tmp_root / "watched"
     shutil.copytree(WATCHED_SRC, watched)
     state = tmp_root / "state.json"
@@ -77,8 +82,11 @@ def _run_once(watched, state_path):
         with engine.lock:
             engine.state["files"][rel] = record
 
-    # Reconcile (model call)
-    engine.reconcile()
+    # Reconcile (model call). A failure leaves items empty and is scored, like scan_once does.
+    try:
+        engine.reconcile()
+    except Exception as e:
+        engine.log(f"reconcile error: {e}")
 
     # Stories and links
     texts = {
@@ -101,6 +109,19 @@ def _run_once(watched, state_path):
     return result
 
 
+def _label_matches(label, finding):
+    """A label matches a finding of the same type when every finding key appears in the label's evidence.
+
+    Labels carry extra context (emails, amounts, dates) that the audit keys don't, so equality is too strict.
+    """
+    keys = finding.get("keys") or {}
+    if label["type"] != finding.get("type") or not keys:
+        return False
+    evidence = label.get("evidence", {})
+    return all(k in evidence and json.dumps(evidence[k], sort_keys=True, default=str) == json.dumps(v, sort_keys=True, default=str)
+               for k, v in keys.items())
+
+
 def _score_findings(state, labels):
     """Match state findings against labels.json findings by type+keys. Return (matched, total, extras)."""
     expected = labels["findings"]
@@ -121,11 +142,8 @@ def _score_findings(state, labels):
     matched = 0
     matched_ids = set()
     for label in expected:
-        # Try to find by type+keys match in got
-        type_keys = (label["type"], json.dumps(label["evidence"], sort_keys=True, default=str))
         for f in got:
-            f_type_keys = (f["type"], json.dumps(f.get("keys", {}), sort_keys=True, default=str))
-            if type_keys == f_type_keys:
+            if _label_matches(label, f):
                 matched += 1
                 matched_ids.add(finding_hash(f))
                 break
@@ -156,7 +174,8 @@ def _score_deadlines(state, labels):
                     if src.get("due") == dl["due"]:
                         due_match = True
                         break
-            if title_match and source_match:
+            # Model titles vary in wording; the due date is worked out in code, so it counts as well as the title.
+            if source_match and (title_match or due_match):
                 matched += 1
                 break
 
@@ -192,22 +211,19 @@ def _score_cross_links(state, labels):
     """Score cross-linking between findings and emails/letters. Return (matched, total)."""
     expected = labels.get("cross_links", [])
     views = state.get("_story_views", [])
+    label_findings = {f["id"]: f for f in labels.get("findings", [])}
 
-    # Build a map of finding_id -> related files from story views
-    story_map = {}
-    for view in views:
-        # Stories have a 'finding' key; related has file paths
-        finding = view.get("finding", "")
-        related_files = [r["file"] for r in view.get("related", [])]
-        story_map[finding] = related_files
-
-    # Match expected cross_links to actual story related files
+    # Story views carry the full finding dict; label ids (I2, I8) are resolved by type + keys.
     matched = 0
     for link in expected:
-        finding_id = link["finding"]
-        related_file = link["with"]
-        if finding_id in story_map and related_file in story_map[finding_id]:
-            matched += 1
+        label = label_findings.get(link["finding"])
+        if not label:
+            continue
+        for view in views:
+            if _label_matches(label, view.get("finding") or {}) and \
+                    link["with"] in [r["file"] for r in view.get("related", [])]:
+                matched += 1
+                break
 
     return matched, len(expected)
 
@@ -290,6 +306,13 @@ def main():
     a = ap.parse_args()
 
     labels = json.loads(LABELS_PATH.read_text())
+
+    if os.environ.get("AMADEUS_BACKEND", "openai") != "ollama":
+        try:
+            urllib.request.urlopen(f"{engine.LLM_URL}/models", timeout=5).close()
+        except Exception as e:
+            print(f"Model endpoint {engine.LLM_URL} is not reachable ({e}). Start llama-server or set AMADEUS_LLM_URL.")
+            sys.exit(2)
 
     all_scores = []
 

@@ -18,7 +18,7 @@ TRIES=${TRIES:-3}
 ONLY=${ONLY:-}
 # Tests that need the model on SERN. They run only in stages marked needs-model.
 MODEL_TESTS=(--deselect tests/test_deadlines.py --deselect tests/test_readers.py::test_extract_routers
-             --deselect tests/test_email_digest.py --deselect tests/test_e2e_eval.py)
+             --deselect tests/test_email_digest.py)
 
 command -v opencode >/dev/null || { echo "opencode not found"; exit 1; }
 command -v gh >/dev/null || { echo "gh not found: install GitHub CLI and run gh auth login"; exit 1; }
