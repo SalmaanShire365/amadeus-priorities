@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Build every stage in stages/ with OpenCode, one branch and one PR per stage.
+# Build every stage in STAGES_DIR with OpenCode, one branch and one PR per stage.
 #
 #   BUILD_MODEL=<provider/model> scripts/run-stages.sh            # e.g. BUILD_MODEL=sern/qwen3-coder-30b
 #   BUILD_MODEL=... REVIEW_MODEL=anthropic/<claude model> scripts/run-stages.sh
-#   BASE=main ONLY=03-owner-actions scripts/run-stages.sh          # one stage
+#   STAGES_DIR=stages/1-foundation ONLY=08-fresh-clone scripts/run-stages.sh   # one stage
+# STAGES_DIR is one batch of stages. Merge a batch before starting the next.
 #
 # The model only edits files. This script runs the tests, checks which files changed, commits, pushes and opens
 # the PR, so a stage can't be "done" unless its tests really pass. PRs are stacked: each one's base is the
@@ -16,6 +17,8 @@ REVIEW_MODEL=${REVIEW_MODEL:-}           # optional: a second model reviews each
 BASE=${BASE:-main}
 TRIES=${TRIES:-3}
 ONLY=${ONLY:-}
+STAGES_DIR=${STAGES_DIR:?set STAGES_DIR to one batch, e.g. stages/1-foundation}
+[ -d "$STAGES_DIR" ] || { echo "no such folder: $STAGES_DIR"; exit 1; }
 # Tests that need the model on SERN. They run only in stages marked needs-model.
 MODEL_TESTS=(--deselect tests/test_deadlines.py --deselect tests/test_readers.py::test_extract_routers
              --deselect tests/test_email_digest.py)
@@ -31,18 +34,21 @@ grep -qxF ".stage-logs/" .git/info/exclude 2>/dev/null || echo ".stage-logs/" >>
 
 git fetch -q origin
 prev=$BASE
-for f in stages/[0-9]*.md; do
+for f in "$STAGES_DIR"/[0-9]*.md; do
   name=$(basename "$f" .md)
   branch="stage/$name"
-  title=$(meta title "$f"); test_cmd=$(meta test "$f"); allowed=$(meta files "$f"); needs_model=$(meta needs-model "$f")
+  title=$(meta title "$f"); test_cmd=$(meta test "$f"); read -ra allowed <<< "$(meta files "$f")"; needs_model=$(meta needs-model "$f")
   if [ -n "$ONLY" ] && [ "$ONLY" != "$name" ]; then
     git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1 && prev=$branch
     continue
   fi
+  if [ -n "$(gh pr list --state merged --head "$branch" --json number --jq '.[].number')" ]; then
+    echo "== $name: already merged, skipping"; continue
+  fi
   if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
     echo "== $name: already on GitHub, skipping"; prev=$branch; continue
   fi
-  if [ -n "$needs_model" ] && ! curl -sf -m 5 "${AMADEUS_LLM_URL:-http://100.94.144.23:8080/v1}/models" >/dev/null; then
+  if [ -n "$needs_model" ] && ! curl -sf -m 5 "${AMADEUS_LLM_URL:?set AMADEUS_LLM_URL}/models" >/dev/null; then
     echo "== $name needs the model on SERN and it is not reachable. Start llama-server and run again."; exit 1
   fi
 
@@ -72,7 +78,7 @@ for f in stages/[0-9]*.md; do
     changed=$( { git diff --name-only "$prev"...HEAD; git diff --name-only; git ls-files --others --exclude-standard; } | sort -u)
     bad=""
     for c in $changed; do
-      hit=""; for a in $allowed; do [[ "$c" == $a ]] && hit=1; done
+      hit=""; for a in "${allowed[@]}"; do [[ "$c" == $a ]] && hit=1; done
       [ -n "$hit" ] || bad+="$c "
     done
     if [ -n "$bad" ] && [ -n "$resume" ]; then echo "!! $name: your branch changes files outside the stage: $bad"; exit 1; fi
