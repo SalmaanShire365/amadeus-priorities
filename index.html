@@ -1396,6 +1396,16 @@ function due(it) {
 }
 const auditNotice = () => S.audit_error ? `<div class="errorbox"><b>The checks could not finish.</b> An export may have missing or renamed columns, so no findings are shown. This does not mean there are no problems.\n${E(S.audit_error)}</div>` : "";
 const noFindings = () => S.audit_error ? "The checks could not finish." : Object.values(S.audit_sources || {}).some(Boolean) ? "No findings in the exports supplied. That does not establish compliance." : "No exports found yet. See What to provide.";
+const startupNotice = () => {
+  const pkgs = S.missing_packages;
+  const mp = S.model_problem;
+  if (!pkgs?.length && !mp) return "";
+  let html = '<div class="errorbox"><b>Startup checks</b>';
+  if (mp) html += `\n${E(mp)}`;
+  if (pkgs?.length) html += `\nMissing packages: ${pkgs.map(p => E(p.pip)).join(", ")}. Install with \`pip install ${pkgs.map(p => p.pip).join(" ")}\`.`;
+  html += "</div>";
+  return html;
+};
 
 const PAGES = {
   stories() {
@@ -1407,7 +1417,7 @@ const PAGES = {
     const f = findings(), high = f.filter(x => x.severity === "high").length;
     const row = (s, text) => `<div class="findrow"><div><b>${E(s.title)}</b><p>${E(text)}</p>${storyPill(s)}</div><button class="textbtn link" data-story="${E(s.id)}">Open story</button></div>`;
     const block = (title, note, list, textFn, empty) => `<section class="card"><h2>${title}</h2><p class="small">${note}</p>${list.map(s => row(s, textFn(s))).join("") || `<div class="empty">${empty}</div>`}</section>`;
-    return heading("What needs you today?", "Every open story, item, deadline and what you can stop worrying about.") + auditNotice() + metrics([
+    return heading("What needs you today?", "Every open story, item, deadline and what you can stop worrying about.") + startupNotice() + auditNotice() + metrics([
       ["Money at risk", money(need.reduce((n, s) => n + (s.money || 0), 0)), "Across open stories; some may overlap"],
       ["Audit findings", f.length, `${high} high priority`, true],
       ["Due in the next 7 days", week, late ? `${late} more past due` : "From letters, emails and notes"],
@@ -1433,7 +1443,7 @@ const PAGES = {
   },
   findings() {
     const f = findings();
-    return heading("Every finding has a source and a reason.", "These checks are plain code with no AI. Select a finding to see the exact rows it compared.") + auditNotice() +
+    return heading("Every finding has a source and a reason.", "These checks are plain code with no AI. Select a finding to see the exact rows it compared.") + startupNotice() + auditNotice() +
       `<div class="filters"><input id="search" aria-label="Search findings" placeholder="Search client, caregiver, claim or finding…" value="${E(search)}">
       <select id="area" aria-label="Filter area"><option value="all">All areas</option>${Object.keys(AREAS).map(a => `<option ${area === a ? "selected" : ""}>${a}</option>`).join("")}</select>
       <select id="severity" aria-label="Filter priority"><option value="all">All priorities</option>${["high", "medium", "low"].map(s => `<option ${severity === s ? "selected" : ""}>${s}</option>`).join("")}</select></div>` +
@@ -1443,7 +1453,7 @@ const PAGES = {
   },
   inbox() {
     const files = Object.entries(S.files).sort(([a], [b]) => a.localeCompare(b)), used = new Set(Object.values(S.audit_sources || {}).filter(Boolean));
-    return heading("Start with the files you already have.", "Letters, emails, reports, spreadsheets and paperwork photos. New and changed files are read automatically.") +
+    return heading("Start with the files you already have.", "Letters, emails, reports, spreadsheets and paperwork photos. New and changed files are read automatically.") + startupNotice() +
       `<section class="uploadzone"><h3>Add reports, notes or photos</h3><p>PDF · Word DOCX · Excel XLSX · CSV · TXT / Markdown · email EML · JPG, PNG, WebP and TIFF photos<br>Choose files or drop them anywhere on this page.</p>
       <div class="actions"><button class="btn" data-pick="files">Choose files</button><button class="btn secondary" data-pick="folder">Choose a folder</button></div>${uploadNote ? `<p role="status">${E(uploadNote)}</p>` : ""}</section>
       <p class="sectionnote">Added files are copied to <span class="mono">watched/added</span> and read for dates and requests. Exports for the audit checks are recognised by their columns. Upload them anywhere in the watched folder and the checks will find them. See <button class="linktext" data-nav="inputs">What to provide</button> for the list.</p>` +
@@ -1453,7 +1463,7 @@ const PAGES = {
       <form class="folderform" id="folderform"><input id="folderpath" aria-label="Folder path" placeholder="/home/you/Google Drive/Office" autocomplete="off"><button class="btn secondary">Watch folder</button></form></section>`;
   },
   inputs() {
-    return heading("Typical exports and where they go.", "Save each export in its place inside the watched folder. The checks run again whenever a file changes.") +
+    return heading("Typical exports and where they go.", "Save each export in its place inside the watched folder. The checks run again whenever a file changes.") + startupNotice() +
       `<div class="notice">Files are matched by folder and name. Unregistered uploads are matched by their columns. When a folder holds several exports, the last one by file name is used.</div><div class="checksgrid">${Object.entries(EXPORTS).map(([k, [name, path, why]]) => {
         const got = (S.audit_sources || {})[k];
         return `<section class="docchip"><b>${name}</b>${got ? pill("Found", "good") : pill("Not found", "warn")}<p style="margin-top:10px">${why}</p><div class="mono">${E(got || path)}</div></section>`; }).join("")}</div>
@@ -1461,7 +1471,7 @@ const PAGES = {
   },
   activity() {
     const none = findings().length ? "" : "disabled";
-    return heading("Take your results with you.", "Export the current findings, or see what the engine has been doing.") +
+    return heading("Take your results with you.", "Export the current findings, or see what the engine has been doing.") + startupNotice() +
       `<section class="card"><h2>Download your work</h2><div class="actions"><button class="btn" data-export="csv" ${none}>Findings CSV</button><button class="btn secondary" data-export="json" ${none}>Findings JSON</button></div><p class="sectionnote">Exports can contain client and caregiver names. Keep them somewhere appropriate.</p></section>
       <section class="card"><h2>Activity</h2><p class="small">${S.reconciled_at ? `Documents last ranked at ${E(S.reconciled_at)}.` : "Documents have not been ranked yet."}</p><div class="plaintext logbox">${E([...S.log].reverse().join("\n")) || "Nothing yet."}</div></section>`;
   },
@@ -1471,7 +1481,7 @@ const PAGES = {
     const catLabel = {all: "All emails", needs_action: "Needs action", fyi: "FYI", ignore: "Ignore"};
     const list = emailFilter === "all" ? emails : emails.filter(([k, f]) => f.email.category === emailFilter);
     const count = b => emailFilter === "all" ? b.length : b.filter(([, f]) => f.email.category === emailFilter).length;
-    return heading("Emails found in your documents.", "Each email is classified as needs action, FYI or ignore. Open one to read the model's summary and quote.") + (unread ? `<div class="errorbox"><b>${plural(unread, "email")} could not be read.</b> The reading model may be offline. Clearview tries again by itself.</div>` : "") +
+    return heading("Emails found in your documents.", "Each email is classified as needs action, FYI or ignore. Open one to read the model's summary and quote.") + startupNotice() + (unread ? `<div class="errorbox"><b>${plural(unread, "email")} could not be read.</b> The reading model may be offline. Clearview tries again by itself.</div>` : "") +
       `<div class="tabstrip">${["all", "needs_action", "fyi", "ignore"].map(k => `<button class="${emailFilter === k ? "active" : ""}" data-email-filter="${k}" aria-pressed="${emailFilter === k}">${catLabel[k]}</button>`).join("")}</div>` +
       table("Emails", `${list.length} shown`, ["Email", "What it says", "Due", ""], list.map(([rel, f]) => {
         const e = f.email;
