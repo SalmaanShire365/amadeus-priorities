@@ -4,7 +4,7 @@ Larkspur Home Care is a made-up agency. Every name and number in it is invented.
 Monday 14 Dec 2026.
 
 ## Before the demo
-- [ ] The model server (llama-server on SERN) is running. If it is not, the audit checks still work, but the
+- [ ] The model server (`http://<your-model-server>:8080/v1` or Ollama) is running. If it is not, the audit checks still work, but the
       letters and emails show "Could not read" and the dashboard shows a startup check notice. Say so if that happens.
 - [ ] Install dependencies: `pip install pypdf python-docx openpyxl`.
 - [ ] Start the demo early and wait until the top bar says "Up to date" and the Email digest page lists 8 emails.
