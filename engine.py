@@ -23,6 +23,7 @@ import urllib.request
 import audits  # exact checks on structured exports, no model
 import dates  # date words -> due date, worked out in code
 import digest  # printable daily digest page
+sys.modules.setdefault("engine", sys.modules[__name__])  # run as a script, handled.py must share this state, not load a copy
 import handled  # owner-done tracking for items
 import links  # which letters and emails mention a finding
 import stories  # the CPR story: flagged, then resolved with proof
@@ -67,6 +68,7 @@ _demo_setup(sys.argv)
 # Set both to run the demo on its own copy, without touching your real folder or state.
 WATCHED = pathlib.Path(os.environ.get("AMADEUS_WATCHED", HERE / "watched")).resolve()
 STATE = pathlib.Path(os.environ.get("AMADEUS_STATE", HERE / "state.json"))
+PORT = int(os.environ.get("AMADEUS_PORT", "8765"))
 OLLAMA = "http://127.0.0.1:11434/api/chat"
 MODEL = os.environ.get("SPIKE_MODEL", "qwen2.5:3b")
 LLM_URL = os.environ.get("AMADEUS_LLM_URL", "http://100.94.144.23:8080/v1")
@@ -873,7 +875,10 @@ def apply_handled_action(req):
         return 400, {"error": "id and action must be strings"}
     if action == "dismiss" and not (note and note.strip()):
         return 400, {"error": "dismiss requires a note"}
-    handled.mark(item_key, action, note or "")
+    if action not in ("done", "dismiss", "reopen"):
+        return 400, {"error": f"unknown action: {action}"}
+    if not handled.mark(item_key, action, note or ""):
+        return 400, {"error": "item not found"}
     return 200, {"id": item_key, "action": action, "note": note}
 
 
@@ -1058,5 +1063,5 @@ if __name__ == "__main__":
     if STATE.exists() and "--fresh" not in sys.argv:
         state.update(json.loads(STATE.read_text()))
     threading.Thread(target=watcher, daemon=True).start()
-    log("serving http://127.0.0.1:8765")
-    ThreadingHTTPServer(("127.0.0.1", 8765), Handler).serve_forever()
+    log(f"serving http://127.0.0.1:{PORT}")
+    ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()

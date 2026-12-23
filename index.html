@@ -1354,7 +1354,7 @@ const MARK = {  // the fields each rule compared
 };
 const KIND = {deadline: "Deadline", task: "Task", customer_waiting: "Waiting for a reply", event: "Event", money_owed: "Money owed", open_decision: "Undecided"};
 const RANK = {urgent: 0, high: 1, normal: 2, low: 3};
-const SHOW = [["open", "All open"], ["now", "Needs you now"], ["week", "Next 7 days"], ["later", "Later or undated"], ["waiting", "Waiting for a reply"], ["issues", "Check by hand"], ["done", "Done"]];
+const SHOW = [["open", "All open"], ["now", "Needs you now"], ["week", "Next 7 days"], ["later", "Later or undated"], ["waiting", "Waiting for a reply"], ["issues", "Check by hand"], ["done", "Done"], ["handled", "Handled"]];
 
 let S = null, online = false, view = "stories", show = "open", search = "", area = "all", severity = "all";
 let emailFilter = "all";
@@ -1374,7 +1374,7 @@ const heading = (title, desc, action = "") => `<div class="demo-strip"><span cla
 const metrics = list => `<div class="metrics">${list.map(([label, value, note, warn]) => `<div class="metric"><div class="label">${label}</div><div class="big num ${warn ? "warn" : ""}">${value}</div><small>${note}</small></div>`).join("")}</div>`;
 const table = (title, note, heads, rows, empty) => `<section class="card tablecard"><div class="tabletitle"><h2>${title}</h2><span class="small">${note}</span></div><div class="tablewrap"><table><thead><tr>${heads.map(h => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.length ? rows.join("") : `<tr><td colspan="${heads.length}" class="empty">${empty}</td></tr>`}</tbody></table></div></section>`;
 
-const items = () => S.items.map((it, i) => ({...it, i}));
+const items = () => S.items.map((it, i) => ({...it, i, handled: ["done", "dismiss"].includes(S.actions?.[it.id]?.action)}));
 const findings = () => S.findings || [];
 const stories = () => S.stories || [];
 const NEEDS_YOU = ["Needs Attention", "Awaiting Review", "Confirmed"];
@@ -1400,10 +1400,10 @@ const noFindings = () => S.audit_error ? "The checks could not finish." : Object
 const PAGES = {
   stories() {
     const all = stories(), need = all.filter(s => NEEDS_YOU.includes(s.state)), changed = all.filter(s => changes(s).length), calm = all.filter(s => s.state === "Resolved" && daysAgo(s.resolved_on) <= 7), monitoring = all.filter(s => s.state === "Monitoring"), dismissed = all.filter(s => s.state === "Archived");
-    const its = items(), open = its.filter(i => i.status !== "done"), late = open.filter(i => i.days !== null && i.days < 0).length, week = open.filter(i => i.days !== null && i.days >= 0 && i.days <= 7).length;
+    const every = items(), its = every.filter(i => !i.handled), open = its.filter(i => i.status !== "done"), late = open.filter(i => i.days !== null && i.days < 0).length, week = open.filter(i => i.days !== null && i.days >= 0 && i.days <= 7).length;
     const count = b => its.filter(i => bucket(i) === b).length;
     const pick = {open: i => i.status !== "done", waiting: i => i.kind === "customer_waiting" && i.status !== "done", issues: i => i.issues.length}[show] || (i => bucket(i) === show);
-    const list = its.filter(pick).sort(order);
+    const list = (show === "handled" ? every.filter(i => i.handled) : its.filter(pick)).sort(order);
     const f = findings(), high = f.filter(x => x.severity === "high").length;
     const row = (s, text) => `<div class="findrow"><div><b>${E(s.title)}</b><p>${E(text)}</p>${storyPill(s)}</div><button class="textbtn link" data-story="${E(s.id)}">Open story</button></div>`;
     const block = (title, note, list, textFn, empty) => `<section class="card"><h2>${title}</h2><p class="small">${note}</p>${list.map(s => row(s, textFn(s))).join("") || `<div class="empty">${empty}</div>`}</section>`;
@@ -1612,8 +1612,9 @@ async function ownerAction(id, action) {
   } catch { notice("The engine is not running."); }
 }
 async function itemAction(id, action) {
+  const note = document.querySelector(".drawer #owner-note");
   try {
-    const r = await fetch("/api/handled", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id, action})});
+    const r = await fetch("/api/handled", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id, action, note: note ? note.value : ""})});
     if (r.ok) { notice({done: "Handled.", dismiss: "Dismissed.", reopen: "Back on your list."}[action] || "Done."); await tick(); } else { const j = await r.json(); notice(j.error || "Action failed"); }
   } catch { notice("The engine is not running."); }
 }
@@ -1674,6 +1675,10 @@ document.addEventListener("click", e => {
   const d = t.dataset;
   if (d.close !== undefined) closeDrawer();
   else if (d.nav) go(d.nav);
+  else if (d.act) {  // before data-item: the item drawer's buttons carry both
+      if (d.sid) ownerAction(d.sid, d.act);
+      else if (d.item) itemAction(d.item, d.act);
+    }
   else if (d.finding) openDrawer("finding", d.finding, t);
   else if (d.story) openDrawer("story", d.story, t);
   else if (d.item) {
@@ -1682,10 +1687,6 @@ document.addEventListener("click", e => {
     }
   else if (d.emailFilter !== undefined) { emailFilter = d.emailFilter; render(); }
   else if (d.show) { show = d.show; render(); }
-  else if (d.act) {
-      if (d.sid) ownerAction(d.sid, d.act);
-      else if (d.item) itemAction(d.item, d.act);
-    }
   else if (d.pick) $("pick-" + d.pick).click();
   else if (d.export) exportFindings(d.export);
   else if (d.unwatch) setFolder(d.unwatch, true);

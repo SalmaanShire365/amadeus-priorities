@@ -1,5 +1,8 @@
 # Building Clearview stage by stage with OpenCode
 
+> Stages 01-07 below are finished and merged. For the next work (08-20) see `stages/README.md`. The runner now needs
+> `STAGES_DIR` and skips any stage whose PR is merged, so finished stages are never rebuilt.
+
 `scripts/run-stages.sh` works through `stages/01-…` to `07-…`. For each stage it:
 
 1. creates the branch `stage/<name>` from the previous stage's branch (the first one from `BASE`);
