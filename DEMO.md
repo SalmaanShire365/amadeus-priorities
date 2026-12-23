@@ -5,7 +5,8 @@ Monday 14 Dec 2026.
 
 ## Before the demo
 - [ ] The model server (llama-server on SERN) is running. If it is not, the audit checks still work, but the
-      letters and emails show "Could not read". Say so if that happens.
+      letters and emails show "Could not read" and the dashboard shows a startup check notice. Say so if that happens.
+- [ ] Install dependencies: `pip install pypdf python-docx openpyxl`.
 - [ ] Start the demo early and wait until the top bar says "Up to date" and the Email digest page lists 8 emails.
 - [ ] Do a full practice run of the steps below once, the same day.
 - [ ] Close other apps and notifications. Make the browser full screen.

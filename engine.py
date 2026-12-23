@@ -84,6 +84,43 @@ IMAGE_EXT = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".webp", ".bmp"}
 VISION_MODEL = os.environ.get("SPIKE_VISION", "granite3.2-vision:2b")
 OCR_MIN_CONF = 80  # below this mean word confidence, Tesseract hands the page to the vision model
 
+_MISSING_PACKAGES = []
+_MODEL_PROBLEM = None
+
+
+def missing_packages():
+    """Return a list of package names that should be pip-installed."""
+    global _MISSING_PACKAGES
+    _MISSING_PACKAGES = []
+    for name in ("openpyxl", "pypdf", "docx"):
+        try:
+            __import__(name)
+        except ImportError:
+            _MISSING_PACKAGES.append({"pip": "openpyxl" if name == "openpyxl" else "pypdf" if name == "pypdf" else "python-docx"})
+    return _MISSING_PACKAGES
+
+
+def model_problem():
+    """Check that the active model backend is reachable. Returns None when OK, a short string otherwise."""
+    global _MODEL_PROBLEM
+    try:
+        # OpenAI-compatible path
+        url = LLM_URL.rstrip("/")
+        if not url.endswith("/v1"):
+            url = f"{url}/v1"
+        req = urllib.request.Request(f"{url}/models")
+        with urllib.request.urlopen(req, timeout=5) as r:
+            if r.status != 200:
+                raise RuntimeError(f"HTTP {r.status}")
+    except Exception:
+        _MODEL_PROBLEM = f"OpenAI-compatible endpoint unreachable: {LLM_URL}/v1/models"
+        return _MODEL_PROBLEM
+    return None
+
+
+MISSING = missing_packages()
+PROBLEM = model_problem()
+
 lock = threading.Lock()
 state = {"files": {}, "items": [], "status": "starting", "log": [], "reconciled_at": None,
          "findings": [], "audit_sources": {}, "audit_error": None,
@@ -979,7 +1016,8 @@ class Handler(BaseHTTPRequestHandler):
                 body = json.dumps({**state, "items": annotate(state["items"]), "stories": story_views(), "today": TODAY.isoformat(),
                                    "model": ACTIVE_MODEL, "business": BUSINESS,
                                    "watched": str(WATCHED), "roots": state.get("roots", []),
-                                   "actions": state.get("actions") or {}}).encode()
+                                   "actions": state.get("actions") or {},
+                                   "missing_packages": MISSING, "model_problem": PROBLEM}).encode()
             ctype = "application/json"
         elif self.path.startswith("/api/file?"):
             key = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("key", [""])[0]

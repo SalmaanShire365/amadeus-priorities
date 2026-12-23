@@ -31,6 +31,12 @@ Everything runs on your own machine or a local server. No API keys, no cloud, an
 
 ## Quick start
 
+### Prerequisites
+
+```bash
+pip install pypdf python-docx openpyxl
+```
+
 ### Run the demo (recommended)
 
 A ready-made fictional demo of a home-care agency is included:
