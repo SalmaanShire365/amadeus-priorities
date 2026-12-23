@@ -6,7 +6,12 @@ Monday 14 Dec 2026.
 ## Before the demo
 - [ ] The model server (`http://<your-model-server>:8080/v1` or Ollama) is running. If it is not, the audit checks still work, but the
       letters and emails show "Could not read" and the dashboard shows a startup check notice. Say so if that happens.
-- [ ] Install dependencies: `pip install pypdf python-docx openpyxl`.
+- [ ] Install dependencies in a virtual environment, before the demo command:
+      ```bash
+      python3 -m venv .venv
+      source .venv/bin/activate
+      pip install -r requirements.txt
+      ```
 - [ ] Start the demo early and wait until the top bar says "Up to date" and the Email digest page lists 8 emails.
 - [ ] Do a full practice run of the steps below once, the same day.
 - [ ] Close other apps and notifications. Make the browser full screen.
@@ -20,6 +25,14 @@ Open http://127.0.0.1:8765.
 
 What to say: "This is a fresh copy of one week of Larkspur's exports, emails and one state letter. It runs on
 computers we control, not a cloud service. Your own folder and saved work are not touched." (The demo runs in `runs/demo-larkspur/`.)
+
+### If you can't reach the model server
+Use a small local model with Ollama instead:
+```bash
+ollama pull qwen2.5:3b
+AMADEUS_BACKEND=ollama python3 engine.py --demo larkspur
+```
+A small model may give different deadlines and email categories than the ones below. The audit findings stay the same.
 
 ## 2. Overview: 12 problems (2 min)
 The Overview and Audit findings pages show 12 problems found in the exports. Open any one: it shows the exact

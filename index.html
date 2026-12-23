@@ -1394,7 +1394,9 @@ function due(it) {
   const rel = it.days === 0 ? "today" : it.days === 1 ? "tomorrow" : it.days > 0 ? `in ${it.days} days` : `${plural(-it.days, "day")} late`;
   return `<span class="num ${it.days < 0 && it.status !== "done" ? "late" : ""}">${E(day(it.due))}</span><span class="muted">${rel}</span>`;
 }
-const auditNotice = () => S.audit_error ? `<div class="errorbox"><b>The checks could not finish.</b> An export may have missing or renamed columns, so no findings are shown. This does not mean there are no problems.\n${E(S.audit_error)}</div>` : "";
+const auditNotice = () => !S.audit_error ? "" : String(S.audit_error).startsWith("ModuleNotFoundError")
+  ? `<div class="errorbox"><b>The checks could not finish.</b> A Python package is missing, so no findings are shown. Install it with <code>python3 -m pip install -r requirements.txt</code> and restart. This does not mean there are no problems.\n${E(S.audit_error)}</div>`
+  : `<div class="errorbox"><b>The checks could not finish.</b> An export may have missing or renamed columns, so no findings are shown. This does not mean there are no problems.\n${E(S.audit_error)}</div>`;
 const noFindings = () => S.audit_error ? "The checks could not finish." : Object.values(S.audit_sources || {}).some(Boolean) ? "No findings in the exports supplied. That does not establish compliance." : "No exports found yet. See What to provide.";
 const startupNotice = () => {
   const pkgs = S.missing_packages;
@@ -1402,7 +1404,7 @@ const startupNotice = () => {
   if (!pkgs?.length && !mp) return "";
   let html = '<div class="errorbox"><b>Startup checks</b>';
   if (mp) html += `\n${E(mp)}`;
-  if (pkgs?.length) html += `\nMissing packages: ${pkgs.map(p => E(p.pip)).join(", ")}. Install with \`pip install ${pkgs.map(p => p.pip).join(" ")}\`.`;
+  if (pkgs?.length) html += `\nMissing packages: ${pkgs.map(E).join(", ")}. Install with <code>python3 -m pip install -r requirements.txt</code>.`;
   html += "</div>";
   return html;
 };

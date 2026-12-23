@@ -34,8 +34,12 @@ Everything runs on your own machine or a local server. No API keys, no cloud, an
 ### Prerequisites
 
 ```bash
-pip install pypdf python-docx openpyxl
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
 ```
+
+If a package is missing, `python3 engine.py` prints its name and `python3 -m pip install -r requirements.txt`, then exits.
 
 ### Run the demo (recommended)
 
@@ -47,6 +51,17 @@ python3 engine.py --demo larkspur
 ```
 
 This loads a full week of Larkspur Home Care exports, emails and a state letter. "Today" is set to Monday 14 Dec 2026. The dashboard shows 12 audit findings, 6 deadlines and 8 emails — all invented for the demo.
+
+### If you can't reach the model server
+
+The audit checks don't need a model, but letters and emails do. Use a small local model with Ollama instead:
+
+```bash
+ollama pull qwen2.5:3b
+AMADEUS_BACKEND=ollama python3 engine.py --demo larkspur
+```
+
+A small model may give different deadlines and email categories than the ones described in `DEMO.md`. The engine checks the model server in the background every 60 seconds and logs the URL it tried, the reason and what to do; the dashboard warning clears once the server answers.
 
 ### Run against your own data
 

@@ -1,14 +1,16 @@
 """Tests for startup checks: missing_packages() and model_problem()."""
-import builtins
+import os
+import socket
+import subprocess
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from unittest import mock
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+ENGINE_DIR = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ENGINE_DIR))
 import engine
 
 
@@ -17,76 +19,72 @@ import engine
 
 def test_missing_packages_returns_empty_when_all_available():
     """All three packages are installed in the test environment."""
+    assert engine.missing_packages() == []
+
+
+def _find_spec_without(*missing):
+    real = engine.importlib.util.find_spec
+
+    def fake(name, *args, **kwargs):
+        return None if name in missing else real(name, *args, **kwargs)
+    return fake
+
+
+def test_missing_packages_reports_python_docx_when_docx_not_found(monkeypatch):
+    monkeypatch.setattr(engine.importlib.util, "find_spec", _find_spec_without("docx"))
+    assert engine.missing_packages() == ["python-docx"]
+
+
+def test_missing_packages_reports_pypdf_when_not_found(monkeypatch):
+    monkeypatch.setattr(engine.importlib.util, "find_spec", _find_spec_without("pypdf"))
+    assert engine.missing_packages() == ["pypdf"]
+
+
+def test_missing_packages_reports_openpyxl_when_not_found(monkeypatch):
+    monkeypatch.setattr(engine.importlib.util, "find_spec", _find_spec_without("openpyxl"))
+    assert engine.missing_packages() == ["openpyxl"]
+
+
+def test_missing_packages_returns_list_of_pip_name_strings(monkeypatch):
+    monkeypatch.setattr(engine.importlib.util, "find_spec", _find_spec_without("openpyxl", "pypdf", "docx"))
     result = engine.missing_packages()
-    assert result == []
-
-
-def test_missing_packages_reports_pypdf_when_import_fails():
-    """When pypdf import fails, we should see 'pypdf' in the pip names."""
-    def fail_import(name, *args, **kwargs):
-        if name == "pypdf":
-            raise ImportError("no pypdf")
-        return orig_import(name, *args, **kwargs)
-
-    orig_import = builtins.__import__
-    with mock.patch.object(builtins, "__import__", side_effect=fail_import):
-        result = engine.missing_packages()
-    pip_names = [p["pip"] for p in result]
-    assert "pypdf" in pip_names
-
-
-def test_missing_packages_reports_python_docx_when_import_fails():
-    """When docx import fails, we should see 'python-docx' in the pip names."""
-    def fail_import(name, *args, **kwargs):
-        if name == "docx":
-            raise ImportError("no docx")
-        return orig_import(name, *args, **kwargs)
-
-    orig_import = builtins.__import__
-    with mock.patch.object(builtins, "__import__", side_effect=fail_import):
-        result = engine.missing_packages()
-    pip_names = [p["pip"] for p in result]
-    assert "python-docx" in pip_names
-
-
-def test_missing_packages_reports_openpyxl_when_import_fails():
-    """When openpyxl import fails, we should see 'openpyxl' in the pip names."""
-    def fail_import(name, *args, **kwargs):
-        if name == "openpyxl":
-            raise ImportError("no openpyxl")
-        return orig_import(name, *args, **kwargs)
-
-    orig_import = builtins.__import__
-    with mock.patch.object(builtins, "__import__", side_effect=fail_import):
-        result = engine.missing_packages()
-    pip_names = [p["pip"] for p in result]
-    assert "openpyxl" in pip_names
-
-
-def test_missing_packages_format_is_list_of_dicts():
-    """Each entry is a dict with a 'pip' key."""
-    def fail_import(name, *args, **kwargs):
-        if name == "openpyxl":
-            raise ImportError("no openpyxl")
-        return orig_import(name, *args, **kwargs)
-
-    orig_import = builtins.__import__
-    with mock.patch.object(builtins, "__import__", side_effect=fail_import):
-        result = engine.missing_packages()
     assert isinstance(result, list)
-    assert len(result) >= 1
-    assert isinstance(result[0], dict)
-    assert "pip" in result[0]
+    assert all(isinstance(p, str) for p in result)
+    assert sorted(result) == ["openpyxl", "pypdf", "python-docx"]
+
+
+def test_main_exits_1_and_prints_install_line_when_package_missing(tmp_path):
+    """Running engine.py with a package hidden prints its pip name and the install command, then exits 1."""
+    # Hide docx by patching find_spec, then run engine.py as __main__ in a fresh interpreter.
+    runner = tmp_path / "run.py"
+    runner.write_text(
+        "import importlib.util, runpy, sys\n"
+        "real = importlib.util.find_spec\n"
+        "importlib.util.find_spec = lambda n, *a, **k: None if n == 'docx' else real(n, *a, **k)\n"
+        f"sys.path.insert(0, {str(ENGINE_DIR)!r})\n"
+        f"sys.argv = [{str(ENGINE_DIR / 'engine.py')!r}]\n"
+        f"runpy.run_path({str(ENGINE_DIR / 'engine.py')!r}, run_name='__main__')\n"
+    )
+    env = {**os.environ, "AMADEUS_STATE": str(tmp_path / "state.json"), "AMADEUS_WATCHED": str(tmp_path / "w"),
+           "AMADEUS_PORT": "1"}
+    r = subprocess.run([sys.executable, str(runner)], capture_output=True, text=True, timeout=30, env=env)
+    out = r.stdout + r.stderr
+    assert r.returncode == 1, out
+    assert "python-docx" in out
+    assert "python3 -m pip install -r requirements.txt" in out
+    assert "serving" not in out
 
 
 # ---- model_problem -----------------------------------------------------------
 
+OK_PATHS = {"/v1/models", "/api/tags"}  # openai backend, ollama backend
+
 
 class _OKHandler(BaseHTTPRequestHandler):
-    """Returns 200 for /v1/models, 404 for everything else."""
+    """Returns 200 for each backend's check path, 404 for everything else."""
 
     def do_GET(self):
-        if self.path == "/v1/models":
+        if self.path in OK_PATHS:
             body = b'{"data":[]}'
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -101,66 +99,95 @@ class _OKHandler(BaseHTTPRequestHandler):
 
 
 class _BadHandler(BaseHTTPRequestHandler):
-    """Returns 500 for /v1/models."""
+    """Returns 500 for each backend's check path."""
 
     def do_GET(self):
-        if self.path == "/v1/models":
-            self.send_response(500)
-            self.end_headers()
-        else:
-            self.send_response(404)
-            self.end_headers()
+        self.send_response(500 if self.path in OK_PATHS else 404)
+        self.end_headers()
 
     def log_message(self, *args):
         pass
 
 
+def _serve(handler):
+    server = HTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, f"http://{server.server_address[0]}:{server.server_address[1]}"
+
+
 @pytest.fixture(scope="module")
 def ok_server():
-    server = HTTPServer(("127.0.0.1", 0), _OKHandler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    yield f"http://{server.server_address[0]}:{server.server_address[1]}"
+    server, url = _serve(_OKHandler)
+    yield url
     server.shutdown()
 
 
 @pytest.fixture(scope="module")
 def bad_server():
-    server = HTTPServer(("127.0.0.1", 0), _BadHandler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    yield f"http://{server.server_address[0]}:{server.server_address[1]}"
+    server, url = _serve(_BadHandler)
+    yield url
     server.shutdown()
 
 
-def test_model_problem_returns_none_when_backend_ok(ok_server):
-    """When the /v1/models endpoint returns 200, model_problem() should return None."""
-    old_url = engine.LLM_URL
-    try:
-        engine.LLM_URL = ok_server
-        result = engine.model_problem()
-        assert result is None
-    finally:
-        engine.LLM_URL = old_url
+def _closed_port():
+    with socket.socket() as sk:
+        sk.bind(("127.0.0.1", 0))
+        return sk.getsockname()[1]
 
 
-def test_model_problem_returns_string_when_port_closed():
-    """When the port is closed, model_problem() should return a string with the URL."""
-    old_url = engine.LLM_URL
-    try:
-        engine.LLM_URL = "http://127.0.0.1:1"  # unlikely to be open
-        result = engine.model_problem()
-        assert isinstance(result, str)
-        assert "127.0.0.1" in result
-    finally:
-        engine.LLM_URL = old_url
+def _point_at(monkeypatch, backend, base):
+    """Point engine at `base` for the given backend; returns the exact URL model_problem() should try."""
+    monkeypatch.setattr(engine, "BACKEND", backend)
+    if backend == "openai":
+        monkeypatch.setattr(engine, "LLM_URL", f"{base}/v1")
+        return f"{base}/v1/models"
+    monkeypatch.setattr(engine, "OLLAMA_URL", base)
+    return f"{base}/api/tags"
 
 
-def test_model_problem_returns_string_when_backend_returns_500(bad_server):
-    """When /v1/models returns 500, model_problem() should return a string."""
-    old_url = engine.LLM_URL
-    try:
-        engine.LLM_URL = bad_server
-        result = engine.model_problem()
-        assert isinstance(result, str)
-        assert "unreachable" in result.lower() or "endpoint" in result.lower() or str(bad_server) in result
-    finally:
-        engine.LLM_URL = old_url
+@pytest.mark.parametrize("backend", ["openai", "ollama"])
+def test_model_problem_returns_none_when_backend_ok(monkeypatch, ok_server, backend):
+    _point_at(monkeypatch, backend, ok_server)
+    assert engine.model_problem() is None
+
+
+@pytest.mark.parametrize("backend", ["openai", "ollama"])
+def test_model_problem_returns_line_with_url_when_port_closed(monkeypatch, backend):
+    url = _point_at(monkeypatch, backend, f"http://127.0.0.1:{_closed_port()}")
+    result = engine.model_problem(timeout=2)
+    assert isinstance(result, str)
+    assert "\n" not in result
+    assert url in result
+    assert "/v1/v1" not in result
+    assert "refused" in result.lower()
+
+
+@pytest.mark.parametrize("backend", ["openai", "ollama"])
+def test_model_problem_returns_line_when_backend_returns_500(monkeypatch, bad_server, backend):
+    url = _point_at(monkeypatch, backend, bad_server)
+    result = engine.model_problem()
+    assert isinstance(result, str)
+    assert url in result
+    assert "HTTP 500" in result
+
+
+def test_model_problem_says_what_to_do(monkeypatch):
+    _point_at(monkeypatch, "openai", f"http://127.0.0.1:{_closed_port()}")
+    assert "AMADEUS_BACKEND=ollama" in engine.model_problem(timeout=2)
+    _point_at(monkeypatch, "ollama", f"http://127.0.0.1:{_closed_port()}")
+    assert "ollama serve" in engine.model_problem(timeout=2).lower()
+
+
+def test_openai_url_with_trailing_slash_is_not_doubled(monkeypatch, ok_server):
+    monkeypatch.setattr(engine, "BACKEND", "openai")
+    monkeypatch.setattr(engine, "LLM_URL", f"{ok_server}/v1/")
+    assert engine.model_problem() is None
+
+
+def test_import_makes_no_model_call():
+    """Importing engine must not contact the model server: PROBLEM stays None until __main__ starts the check."""
+    r = subprocess.run([sys.executable, "-c", "import engine; print(engine.PROBLEM)"], cwd=ENGINE_DIR,
+                       capture_output=True, text=True, timeout=30,
+                       env={**os.environ, "AMADEUS_BACKEND": "openai", "AMADEUS_LLM_URL": "http://127.0.0.1:1/v1"})
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.strip() == "None"
