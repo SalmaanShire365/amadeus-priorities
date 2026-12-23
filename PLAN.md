@@ -31,8 +31,7 @@ owner actions (done / snooze / correct) ──> state.json + evals/corrections.j
 ```
 
 - Server stays stdlib `http.server`; state stays `state.json`. SQLite/FastAPI come after the POC.
-- Model: any OpenAI-compatible endpoint. Dev and demo: llama-server on SERN
-  (`http://100.94.144.23:8080/v1`, model `qwen3.6-35b`). Keep Ollama working as a fallback backend.
+- Model: any OpenAI-compatible endpoint. Dev and demo: `http://<your-model-server>:8080/v1`, model `qwen3.6-35b`. Keep Ollama working as a fallback backend.
 - `audits.py` never calls a model. `dates.py` does all date maths.
 
 ## Status (13 Dec 2026)
@@ -53,7 +52,7 @@ Use `claude` for step planning when unsure, and to review before merging to main
    `requirements.txt` (pypdf, python-docx, openpyxl, pytest). Commit.
    *Test:* `python3 tests/test_audits.py` prints "all 12 planted findings matched".
 2. **OpenAI-compatible model backend.** In `engine.py`, replace `_chat_once`'s Ollama call with a backend
-   chosen by `AMADEUS_LLM_URL` (default `http://100.94.144.23:8080/v1`) and `AMADEUS_MODEL`
+   chosen by `AMADEUS_LLM_URL` (default `http://127.0.0.1:8080/v1`) and `AMADEUS_MODEL`
    (default `qwen3.6-35b`). Use `/chat/completions` with
    `response_format={"type":"json_schema","json_schema":{"name":"out","schema":schema}}`,
    `max_tokens=cap`, `temperature`, and `chat_template_kwargs={"enable_thinking": false}`.

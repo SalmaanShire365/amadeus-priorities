@@ -10,6 +10,7 @@ import datetime as dt
 import fnmatch
 import os
 import hashlib
+import importlib.util
 import json
 import re
 import pathlib
@@ -17,6 +18,7 @@ import shutil
 import sys
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -69,12 +71,14 @@ _demo_setup(sys.argv)
 WATCHED = pathlib.Path(os.environ.get("AMADEUS_WATCHED", HERE / "watched")).resolve()
 STATE = pathlib.Path(os.environ.get("AMADEUS_STATE", HERE / "state.json"))
 PORT = int(os.environ.get("AMADEUS_PORT", "8765"))
-OLLAMA = "http://127.0.0.1:11434/api/chat"
+BACKEND = os.environ.get("AMADEUS_BACKEND", "ollama")
+OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
+OLLAMA = f"{OLLAMA_URL}/api/chat"
 MODEL = os.environ.get("SPIKE_MODEL", "qwen2.5:3b")
-LLM_URL = os.environ.get("AMADEUS_LLM_URL", "http://100.94.144.23:8080/v1")
+LLM_URL = os.environ.get("AMADEUS_LLM_URL", "http://127.0.0.1:8080/v1")
 LLM_MODEL = os.environ.get("AMADEUS_MODEL", "qwen3.6-35b")
 # The model that actually reads the documents, for the log and the dashboard.
-ACTIVE_MODEL = MODEL if os.environ.get("AMADEUS_BACKEND", "openai") == "ollama" else LLM_MODEL
+ACTIVE_MODEL = MODEL if BACKEND == "ollama" else LLM_MODEL
 # Your business, in a few words, e.g. "Acme Plumbing, a two-van plumbing company". Used in every prompt.
 BUSINESS = os.environ.get("SPIKE_BUSINESS", "a small business")
 # Real date by default. For the Quill & Kettle sample (October 2026) run with SPIKE_TODAY=2026-10-26.
@@ -84,42 +88,49 @@ IMAGE_EXT = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".webp", ".bmp"}
 VISION_MODEL = os.environ.get("SPIKE_VISION", "granite3.2-vision:2b")
 OCR_MIN_CONF = 80  # below this mean word confidence, Tesseract hands the page to the vision model
 
-_MISSING_PACKAGES = []
-_MODEL_PROBLEM = None
+PACKAGES = {"openpyxl": "openpyxl", "pypdf": "pypdf", "docx": "python-docx"}  # import name -> pip name
 
 
 def missing_packages():
-    """Return a list of package names that should be pip-installed."""
-    global _MISSING_PACKAGES
-    _MISSING_PACKAGES = []
-    for name in ("openpyxl", "pypdf", "docx"):
-        try:
-            __import__(name)
-        except ImportError:
-            _MISSING_PACKAGES.append({"pip": "openpyxl" if name == "openpyxl" else "pypdf" if name == "pypdf" else "python-docx"})
-    return _MISSING_PACKAGES
+    """Pip names of the reader packages that can't be found. Checks without importing them."""
+    return [pip for name, pip in PACKAGES.items() if importlib.util.find_spec(name) is None]
 
 
-def model_problem():
-    """Check that the active model backend is reachable. Returns None when OK, a short string otherwise."""
-    global _MODEL_PROBLEM
+def model_problem(timeout=3):
+    """None if the active model backend answers, else one line: the URL tried, why it failed, what to do."""
+    if BACKEND == "ollama":
+        url = f"{OLLAMA_URL}/api/tags"
+        fix = "start Ollama (ollama serve) and pull the model, or set OLLAMA_URL"
+    else:
+        url = f"{LLM_URL.rstrip('/')}/models"
+        fix = "start the model server or set AMADEUS_LLM_URL, or set AMADEUS_BACKEND=ollama to use a local Ollama"
     try:
-        # OpenAI-compatible path
-        url = LLM_URL.rstrip("/")
-        if not url.endswith("/v1"):
-            url = f"{url}/v1"
-        req = urllib.request.Request(f"{url}/models")
-        with urllib.request.urlopen(req, timeout=5) as r:
-            if r.status != 200:
-                raise RuntimeError(f"HTTP {r.status}")
-    except Exception:
-        _MODEL_PROBLEM = f"OpenAI-compatible endpoint unreachable: {LLM_URL}/v1/models"
-        return _MODEL_PROBLEM
-    return None
+        with urllib.request.urlopen(url, timeout=timeout) as r:
+            if r.status == 200:
+                return None
+            reason = f"HTTP {r.status}"
+    except urllib.error.HTTPError as e:
+        reason = f"HTTP {e.code}"
+    except Exception as e:
+        reason = str(getattr(e, "reason", "") or e) or type(e).__name__
+    return (f"Model server not reachable at {url} ({reason}). The audit checks still run; "
+            f"letters and emails won't be read until you {fix}.")
 
 
 MISSING = missing_packages()
-PROBLEM = model_problem()
+PROBLEM = None  # set by the background check started in __main__; no network call at import
+
+
+def watch_model(every=60):
+    """Check the model server now and every `every` seconds, so the dashboard warning clears once it answers."""
+    global PROBLEM
+    last = object()
+    while True:
+        PROBLEM = model_problem()
+        if PROBLEM != last:
+            log(PROBLEM or f"model server OK ({BACKEND}, {ACTIVE_MODEL})")
+            last = PROBLEM
+        time.sleep(every)
 
 lock = threading.Lock()
 state = {"files": {}, "items": [], "status": "starting", "log": [], "reconciled_at": None,
@@ -139,9 +150,7 @@ class RunawayOutput(Exception):
 
 
 def _chat_once(system, user, schema, cap, temperature):
-    backend = os.environ.get("AMADEUS_BACKEND", "openai")
-    
-    if backend == "ollama":
+    if BACKEND == "ollama":
         body = {
             "model": MODEL,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
@@ -211,11 +220,10 @@ def image_b64(path, max_side=1280):
 
 
 def vision_read(path, model=None):
-    backend = os.environ.get("AMADEUS_BACKEND", "openai")
     model = model or VISION_MODEL
     img_b64 = image_b64(path)
     
-    if backend == "ollama":
+    if BACKEND == "ollama":
         body = {"model": model, "stream": False, "options": {"num_ctx": 4096, "temperature": 0},
                 "messages": [{"role": "user", "content": VISION_PROMPT, "images": [img_b64]}]}
         req = urllib.request.Request(OLLAMA, json.dumps(body).encode(), {"Content-Type": "application/json"})
@@ -1098,8 +1106,13 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    if MISSING:
+        print(f"Missing Python packages: {', '.join(MISSING)}", file=sys.stderr)
+        print("python3 -m pip install -r requirements.txt", file=sys.stderr)
+        sys.exit(1)
     if STATE.exists() and "--fresh" not in sys.argv:
         state.update(json.loads(STATE.read_text()))
+    threading.Thread(target=watch_model, daemon=True).start()
     threading.Thread(target=watcher, daemon=True).start()
     log(f"serving http://127.0.0.1:{PORT}")
     ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()

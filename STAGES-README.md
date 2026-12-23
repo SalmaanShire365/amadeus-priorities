@@ -34,7 +34,7 @@ PR into main first and run with `BASE=main`, or start the stack from the runner 
 tmux new -s build          # so it keeps going if the terminal closes
 BASE=stage-runner BUILD_MODEL=sern/qwen3-coder-30b REVIEW_MODEL=anthropic/<claude-model-id> scripts/run-stages.sh
 ```
-- Stages 06 (email digest) and 07 (end-to-end eval) call the app's model on SERN. If llama-server isn't reachable the
+- Stages 06 (email digest) and 07 (end-to-end eval) call the app's model. If the model server isn't reachable the
   runner stops before them, and you can start it and run again.
 - Running the script again resumes. A stage whose branch is already on GitHub is skipped.
 - One stage only: `ONLY=05-daily-digest …`.

@@ -34,8 +34,12 @@ Everything runs on your own machine or a local server. No API keys, no cloud, an
 ### Prerequisites
 
 ```bash
-pip install pypdf python-docx openpyxl
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
 ```
+
+If a package is missing, `python3 engine.py` prints its name and `python3 -m pip install -r requirements.txt`, then exits.
 
 ### Run the demo (recommended)
 
@@ -47,6 +51,17 @@ python3 engine.py --demo larkspur
 ```
 
 This loads a full week of Larkspur Home Care exports, emails and a state letter. "Today" is set to Monday 14 Dec 2026. The dashboard shows 12 audit findings, 6 deadlines and 8 emails — all invented for the demo.
+
+### If you can't reach the model server
+
+The audit checks don't need a model, but letters and emails do. Use a small local model with Ollama instead:
+
+```bash
+ollama pull qwen2.5:3b
+AMADEUS_BACKEND=ollama python3 engine.py --demo larkspur
+```
+
+A small model may give different deadlines and email categories than the ones described in `DEMO.md`. The engine checks the model server in the background every 60 seconds and logs the URL it tried, the reason and what to do; the dashboard warning clears once the server answers.
 
 ### Run against your own data
 
@@ -75,9 +90,9 @@ pip install pillow
 | `SPIKE_TODAY` | today's date | The date deadlines are measured from |
 | `SPIKE_MODEL` | `qwen2.5:3b` | Ollama model for extraction and ranking |
 | `SPIKE_VISION` | `granite3.2-vision:2b` | Ollama vision model for scans and photos |
-| `AMADEUS_LLM_URL` | `http://100.94.144.23:8080/v1` | OpenAI-compatible endpoint (used for SERN API) |
+| `AMADEUS_LLM_URL` | `http://127.0.0.1:8080/v1` | OpenAI-compatible endpoint (used for local model server) |
 | `AMADEUS_MODEL` | `qwen3.6-35b` | Model name for the OpenAI-compatible endpoint |
-| `AMADEUS_BACKEND` | `openai` | `openai` for the compatible endpoint, `ollama` for Ollama |
+| `AMADEUS_BACKEND` | `ollama` | `ollama` for local Ollama, `openai` for the compatible endpoint |
 
 State is kept in `state.json`. `--fresh` ignores it and reads everything again. To start over with new data, stop the server, empty `watched/`, delete `state.json`.
 
@@ -96,7 +111,7 @@ owner actions ──────────────> state.json
 ```
 
 - Server stays stdlib `http.server`; state stays `state.json`.
-- Model: any OpenAI-compatible endpoint. Dev and demo: llama-server on SERN. Keep Ollama working as a fallback backend.
+- Model: any OpenAI-compatible endpoint. Dev and demo: `http://<your-model-server>:8080/v1`. Keep Ollama working as a fallback backend.
 - `audits.py` never calls a model. `dates.py` does all date maths. `handled.py` tracks owner actions with no model calls.
 - `stories.py` and `story_rules.py` build operational stories from audit findings. `links.py` links findings to related letters and emails using plain code.
 

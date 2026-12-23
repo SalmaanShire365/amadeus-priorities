@@ -22,7 +22,7 @@ python3 tests/test_audits.py                     # fast, no model
 python3 -m pytest tests/ -q                       # all tests (some call the model)
 SPIKE_BUSINESS="Larkspur Home Care, a home care agency" SPIKE_TODAY=2026-12-14 python3 engine.py --fresh
 ```
-Model endpoint: `AMADEUS_LLM_URL` (default `http://100.94.144.23:8080/v1`), `AMADEUS_MODEL` (default `qwen3.6-35b`).
+Model endpoint: `AMADEUS_LLM_URL` (default `http://127.0.0.1:8080/v1`), `AMADEUS_MODEL` (default `qwen3.6-35b`).
 
 ## Rules
 - Run the relevant test after every change. Don't say a step is done if a test fails.
