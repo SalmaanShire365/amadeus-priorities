@@ -69,12 +69,14 @@ _demo_setup(sys.argv)
 WATCHED = pathlib.Path(os.environ.get("AMADEUS_WATCHED", HERE / "watched")).resolve()
 STATE = pathlib.Path(os.environ.get("AMADEUS_STATE", HERE / "state.json"))
 PORT = int(os.environ.get("AMADEUS_PORT", "8765"))
-OLLAMA = "http://127.0.0.1:11434/api/chat"
+BACKEND = os.environ.get("AMADEUS_BACKEND", "ollama")
+OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
+OLLAMA = f"{OLLAMA_URL}/api/chat"
 MODEL = os.environ.get("SPIKE_MODEL", "qwen2.5:3b")
-LLM_URL = os.environ.get("AMADEUS_LLM_URL", "http://100.94.144.23:8080/v1")
+LLM_URL = os.environ.get("AMADEUS_LLM_URL", "http://127.0.0.1:8080/v1")
 LLM_MODEL = os.environ.get("AMADEUS_MODEL", "qwen3.6-35b")
 # The model that actually reads the documents, for the log and the dashboard.
-ACTIVE_MODEL = MODEL if os.environ.get("AMADEUS_BACKEND", "openai") == "ollama" else LLM_MODEL
+ACTIVE_MODEL = MODEL if BACKEND == "ollama" else LLM_MODEL
 # Your business, in a few words, e.g. "Acme Plumbing, a two-van plumbing company". Used in every prompt.
 BUSINESS = os.environ.get("SPIKE_BUSINESS", "a small business")
 # Real date by default. For the Quill & Kettle sample (October 2026) run with SPIKE_TODAY=2026-10-26.
@@ -104,16 +106,25 @@ def model_problem():
     """Check that the active model backend is reachable. Returns None when OK, a short string otherwise."""
     global _MODEL_PROBLEM
     try:
-        # OpenAI-compatible path
-        url = LLM_URL.rstrip("/")
-        if not url.endswith("/v1"):
-            url = f"{url}/v1"
-        req = urllib.request.Request(f"{url}/models")
-        with urllib.request.urlopen(req, timeout=5) as r:
-            if r.status != 200:
-                raise RuntimeError(f"HTTP {r.status}")
+        if BACKEND == "ollama":
+            req = urllib.request.Request(f"{OLLAMA_URL}/api/tags")
+            with urllib.request.urlopen(req, timeout=5) as r:
+                if r.status != 200:
+                    raise RuntimeError(f"HTTP {r.status}")
+        else:
+            # OpenAI-compatible path
+            url = LLM_URL.rstrip("/")
+            if not url.endswith("/v1"):
+                url = f"{url}/v1"
+            req = urllib.request.Request(f"{url}/models")
+            with urllib.request.urlopen(req, timeout=5) as r:
+                if r.status != 200:
+                    raise RuntimeError(f"HTTP {r.status}")
     except Exception:
-        _MODEL_PROBLEM = f"OpenAI-compatible endpoint unreachable: {LLM_URL}/v1/models"
+        if BACKEND == "ollama":
+            _MODEL_PROBLEM = f"Ollama unreachable: {OLLAMA_URL}/api/tags"
+        else:
+            _MODEL_PROBLEM = f"OpenAI-compatible endpoint unreachable: {LLM_URL}/v1/models"
         return _MODEL_PROBLEM
     return None
 
@@ -139,9 +150,7 @@ class RunawayOutput(Exception):
 
 
 def _chat_once(system, user, schema, cap, temperature):
-    backend = os.environ.get("AMADEUS_BACKEND", "openai")
-    
-    if backend == "ollama":
+    if BACKEND == "ollama":
         body = {
             "model": MODEL,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
@@ -211,11 +220,10 @@ def image_b64(path, max_side=1280):
 
 
 def vision_read(path, model=None):
-    backend = os.environ.get("AMADEUS_BACKEND", "openai")
     model = model or VISION_MODEL
     img_b64 = image_b64(path)
     
-    if backend == "ollama":
+    if BACKEND == "ollama":
         body = {"model": model, "stream": False, "options": {"num_ctx": 4096, "temperature": 0},
                 "messages": [{"role": "user", "content": VISION_PROMPT, "images": [img_b64]}]}
         req = urllib.request.Request(OLLAMA, json.dumps(body).encode(), {"Content-Type": "application/json"})

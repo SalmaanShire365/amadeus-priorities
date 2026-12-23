@@ -75,9 +75,9 @@ pip install pillow
 | `SPIKE_TODAY` | today's date | The date deadlines are measured from |
 | `SPIKE_MODEL` | `qwen2.5:3b` | Ollama model for extraction and ranking |
 | `SPIKE_VISION` | `granite3.2-vision:2b` | Ollama vision model for scans and photos |
-| `AMADEUS_LLM_URL` | `http://100.94.144.23:8080/v1` | OpenAI-compatible endpoint (used for SERN API) |
+| `AMADEUS_LLM_URL` | `http://127.0.0.1:8080/v1` | OpenAI-compatible endpoint (used for local model server) |
 | `AMADEUS_MODEL` | `qwen3.6-35b` | Model name for the OpenAI-compatible endpoint |
-| `AMADEUS_BACKEND` | `openai` | `openai` for the compatible endpoint, `ollama` for Ollama |
+| `AMADEUS_BACKEND` | `ollama` | `ollama` for local Ollama, `openai` for the compatible endpoint |
 
 State is kept in `state.json`. `--fresh` ignores it and reads everything again. To start over with new data, stop the server, empty `watched/`, delete `state.json`.
 
@@ -96,7 +96,7 @@ owner actions ──────────────> state.json
 ```
 
 - Server stays stdlib `http.server`; state stays `state.json`.
-- Model: any OpenAI-compatible endpoint. Dev and demo: llama-server on SERN. Keep Ollama working as a fallback backend.
+- Model: any OpenAI-compatible endpoint. Dev and demo: `http://<your-model-server>:8080/v1`. Keep Ollama working as a fallback backend.
 - `audits.py` never calls a model. `dates.py` does all date maths. `handled.py` tracks owner actions with no model calls.
 - `stories.py` and `story_rules.py` build operational stories from audit findings. `links.py` links findings to related letters and emails using plain code.
 

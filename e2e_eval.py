@@ -307,7 +307,12 @@ def main():
 
     labels = json.loads(LABELS_PATH.read_text())
 
-    if os.environ.get("AMADEUS_BACKEND", "openai") != "ollama":
+    problem = engine.model_problem()
+    if problem:
+        print(problem)
+        sys.exit(2)
+
+    if engine.BACKEND != "ollama":
         try:
             urllib.request.urlopen(f"{engine.LLM_URL}/models", timeout=5).close()
         except Exception as e:
